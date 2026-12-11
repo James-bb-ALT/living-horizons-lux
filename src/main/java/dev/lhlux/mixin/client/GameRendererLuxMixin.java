@@ -2,6 +2,7 @@ package dev.lhlux.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
+import dev.lhlux.compat.DhAtmosphere;
 import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.post.GpuWaterCausticsPass;
 import dev.lhlux.post.SelectiveBloomPass;
@@ -27,6 +28,7 @@ public abstract class GameRendererLuxMixin {
     @Inject(method = "renderLevel(FJLcom/mojang/blaze3d/vertex/PoseStack;)V", at = @At("HEAD"))
     private void lhlux$resetFrameFlag(float partialTick, long finishNano, PoseStack poseStack, CallbackInfo ci) {
         lhlux$postWorldDoneThisFrame = false;
+        DhAtmosphere.beginFrame();
     }
 
     @Inject(

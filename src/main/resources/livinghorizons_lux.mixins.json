@@ -12,6 +12,7 @@
     "client.ClientLevelLightHookMixin",
     "client.VanillaColorLightMixin",
     "client.ProgramShaderPatchMixin",
+    "client.EffectInstanceAtmosphereMixin",
     "embeddium.SodiumWorldRendererAccessor",
     "embeddium.RenderSectionManagerAccessor",
     "embeddium.EmbeddiumShaderLoaderMixin",
