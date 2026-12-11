@@ -1,0 +1,16 @@
+{
+  "vertex": "livinghorizons_lux:lux_cloud",
+  "fragment": "livinghorizons_lux:lux_cloud",
+  "attributes": ["Position", "Color"],
+  "samplers": [],
+  "uniforms": [
+    {"name":"ModelViewMat","type":"matrix4x4","count":16,"values":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},
+    {"name":"ProjMat","type":"matrix4x4","count":16,"values":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},
+    {"name":"CloudOffset","type":"float","count":2,"values":[0,0]},
+    {"name":"CloudSky","type":"float","count":3,"values":[0.7,0.8,0.95]},
+    {"name":"CloudSun","type":"float","count":3,"values":[1,0,0]},
+    {"name":"CloudDay","type":"float","count":3,"values":[1,0.95,0.9]},
+    {"name":"CloudShade","type":"float","count":3,"values":[0.52,0.6,0.74]},
+    {"name":"CloudRange","type":"float","count":1,"values":[320]}
+  ]
+}
