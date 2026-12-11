@@ -4,9 +4,10 @@ package dev.lhlux.post;
  * Spatial & Temporal Upscaler modes for Render Scale (LSR).
  */
 public enum UpscalerMode {
-    TEMPORAL_TAAU("TAAU (FSR2-Style)"),
-    NIS_FSR1("NIS / FSR1"),
-    LSR_CAS("LSR (CAS)");
+    TEMPORAL_TAAU("TAAU (camera-based)"),
+    // Keep serialized name for existing Forge configs. The implementation is FSR 1, not NIS.
+    NIS_FSR1("FSR 1 (EASU + RCAS)"),
+    LSR_CAS("LSR (adaptive sharpen)");
 
     private final String label;
 
