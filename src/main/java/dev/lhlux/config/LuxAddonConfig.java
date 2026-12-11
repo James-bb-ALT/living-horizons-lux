@@ -26,6 +26,10 @@ public final class LuxAddonConfig {
         LOW_END_FRAMEGEN
     }
 
+    // Decorative local particles in addition to native biome effects.
+    public boolean biomeAmbientParticles = true;
+    public float biomeAmbientDensity = 1.0f;
+
     // Shadows (Cascaded Shadow Maps - Experimental)
     public boolean csmEnabled = false;
     public int shadowResolution = 1536;
@@ -205,6 +209,8 @@ public final class LuxAddonConfig {
     }
 
     private void copyFrom(LuxAddonConfig other) {
+        this.biomeAmbientParticles = other.biomeAmbientParticles;
+        this.biomeAmbientDensity = other.biomeAmbientDensity;
         this.csmEnabled = other.csmEnabled;
         this.shadowResolution = other.shadowResolution;
         this.nearCascadeDistance = other.nearCascadeDistance;
@@ -262,6 +268,7 @@ public final class LuxAddonConfig {
     }
 
     public LuxAddonConfig sanitize() {
+        biomeAmbientDensity = Float.isFinite(biomeAmbientDensity) ? clampFloat(biomeAmbientDensity, 0f, 2f) : 1f;
         shadowResolution = clampInt(shadowResolution, 512, 4096);
         nearCascadeDistance = clampFloat(nearCascadeDistance, 16.0f, 128.0f);
         farCascadeDistance = clampFloat(farCascadeDistance, Math.max(nearCascadeDistance + 16.0f, 48.0f), 320.0f);

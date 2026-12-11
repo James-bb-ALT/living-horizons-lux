@@ -1,4 +1,8 @@
 {
+  "screen.livinghorizons_lux.tab.biome_ambience": "Biomes",
+  "screen.livinghorizons_lux.section.biome_ambience": "Local biome ambience",
+  "option.livinghorizons_lux.biomeAmbientParticles": "Extra biome particles",
+  "option.livinghorizons_lux.biomeAmbientDensity": "Particle density",
   "key.categories.livinghorizons_lux": "Living Horizons: Lux",
   "key.livinghorizons_lux.open_config": "Open Lux Settings",
 

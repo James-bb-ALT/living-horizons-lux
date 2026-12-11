@@ -2,6 +2,7 @@ package dev.lhlux;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.ambient.BiomeAmbientParticles;
 import dev.lhlux.coloredlight.ColoredLightEngine;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.coloredlight.SpriteColorExtractor;
@@ -109,6 +110,7 @@ public final class LivingHorizonsLuxMod {
         }
         if (mc.level != null) {
             ColoredLightEngine.get().tickClient(mc.level);
+            BiomeAmbientParticles.tick(mc);
         }
     }
 
