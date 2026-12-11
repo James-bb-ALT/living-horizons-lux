@@ -37,14 +37,7 @@ public final class LuxDebugHud {
             sb.append(" Caustics:GPU");
         }
         sb.append(" Bloom:").append(SelectiveBloomPass.get().isActive() ? "ON" : "OFF");
-        if (cfg.lsrEnabled) {
-            if (SpatialResolutionScaler.get().isGuardedByDh()) {
-                sb.append(" LSR:DH-Guard");
-            } else {
-                sb.append(" LSR:").append(cfg.upscalerMode.name())
-                        .append("(").append(Math.round(cfg.lsrScale * 100)).append("%)");
-            }
-        }
+        sb.append(" LSR:").append(SpatialResolutionScaler.get().statusLine());
         if (cfg.frameGenMode.isEnabled()) {
             int fgFps = FrameGenSystem.get().reportedGeneratedFps();
             sb.append(" FG:").append(FrameGenSystem.get().isGuardedByDh() ? "DH-Guard" : cfg.frameGenMode.name());
