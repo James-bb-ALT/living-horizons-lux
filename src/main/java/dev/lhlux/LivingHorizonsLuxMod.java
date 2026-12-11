@@ -2,6 +2,7 @@ package dev.lhlux;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.cloud.CloudRenderer;
 import dev.lhlux.coloredlight.ColoredLightEngine;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.coloredlight.SpriteColorExtractor;
@@ -62,6 +63,7 @@ public final class LivingHorizonsLuxMod {
         modBus.addListener(this::onClientSetup);
         modBus.addListener(this::onRegisterKeys);
         modBus.addListener(this::onRegisterReloadListeners);
+        modBus.addListener(CloudRenderer::registerShader);
 
         ModLoadingContext.get().registerExtensionPoint(
                 ConfigScreenHandler.ConfigScreenFactory.class,
@@ -163,6 +165,7 @@ public final class LivingHorizonsLuxMod {
             return;
         }
         DhAtmosphere.reset();
+        CloudRenderer.release();
         CascadedShadowEngine.get().releaseResources();
         ColoredLightEngine.get().reset();
         GpuDynamicColoredLightPass.get().releaseResources();

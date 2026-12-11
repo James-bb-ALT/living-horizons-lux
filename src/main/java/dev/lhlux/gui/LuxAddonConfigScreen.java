@@ -1,6 +1,7 @@
 package dev.lhlux.gui;
 
 import dev.lhlux.LivingHorizonsLuxMod;
+import dev.lhlux.cloud.CloudConfigScreen;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
 import java.util.ArrayList;
@@ -64,6 +65,9 @@ public final class LuxAddonConfigScreen extends Screen {
         }
 
         buildTabContent();
+        addRenderableWidget(Button.builder(Component.translatable("screen.livinghorizons_lux.clouds.title"),
+                b -> { if (minecraft != null) minecraft.setScreen(new CloudConfigScreen(this)); })
+                .bounds(width - 77, 3, 72, 18).build());
 
         int bottomY = height - 26;
         addRenderableWidget(Button.builder(Component.translatable("screen.livinghorizons_lux.save"), b -> {

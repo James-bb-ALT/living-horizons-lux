@@ -9,6 +9,7 @@
     "client.MinecraftRenderTargetAccessor",
     "client.GameRendererLuxMixin",
     "client.LevelRendererLuxMixin",
+    "client.LuxCloudSlotMixin",
     "client.ClientLevelLightHookMixin",
     "client.VanillaColorLightMixin",
     "client.ProgramShaderPatchMixin",
