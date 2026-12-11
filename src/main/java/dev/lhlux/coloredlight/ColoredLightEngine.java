@@ -1,6 +1,6 @@
 package dev.lhlux.coloredlight;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.LivingHorizonsLuxMod;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
@@ -9,15 +9,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.BlockAndTintGetter;
-import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -32,16 +30,20 @@ public final class ColoredLightEngine {
     private static final int MAX_PENDING_BLOCK_UPDATES = 16_384;
     private static final ThreadLocal<float[]> SCRATCH_RGB = ThreadLocal.withInitial(() -> new float[3]);
 
-    private final ColoredLightStorage storage = new ColoredLightStorage();
+    private volatile ColoredLightStorage storage = new ColoredLightStorage();
     private final ColoredLightPropagator propagator = new ColoredLightPropagator();
-    private final LongArrayFIFOQueue pendingBlockUpdates = new LongArrayFIFOQueue(256);
+    private final BlockUpdateBacklog pendingBlocks = new BlockUpdateBacklog(MAX_PENDING_BLOCK_UPDATES);
     private final Object pendingBlockLock = new Object();
+    private final LongArrayFIFOQueue pendingChunkUnloads = new LongArrayFIFOQueue();
     private final ConcurrentLinkedQueue<LevelChunk> pendingChunkScans = new ConcurrentLinkedQueue<>();
+    private final LongOpenHashSet workerDirty = new LongOpenHashSet();
     private final LongOpenHashSet dirtySectionsForRender = new LongOpenHashSet();
-    private final ConcurrentHashMap<Long, Integer> activeEmitters = new ConcurrentHashMap<>();
+    // Retain the loaded-chunk index while the option is off so re-enabling can relight this world.
+    private final ConcurrentHashMap<Long, LevelChunk> loadedChunks = new ConcurrentHashMap<>();
     private final Object dirtyLock = new Object();
     private final ReentrantLock propagatorLock = new ReentrantLock();
     private volatile boolean pendingResetClear;
+    private boolean loggedWorkerFailure;
     private final Semaphore workSignal = new Semaphore(0);
     private final AtomicInteger levelGeneration = new AtomicInteger();
 
@@ -52,12 +54,16 @@ public final class ColoredLightEngine {
     private boolean lastColoredLightEnabled;
     private float lastSaturation;
     private boolean lastStainedGlass;
+    private float lastDaytimeBoost;
+    private boolean lastAutoColors;
 
     private ColoredLightEngine() {
         LuxAddonConfig cfg = LuxAddonConfig.get();
         this.lastColoredLightEnabled = cfg.coloredLightEnabled;
         this.lastSaturation = cfg.coloredLightSaturation;
         this.lastStainedGlass = cfg.stainedGlassFiltering;
+        this.lastDaytimeBoost = cfg.coloredLightDaytimeBoost;
+        this.lastAutoColors = cfg.autoModdedEmitterColors;
     }
 
     public static ColoredLightEngine get() {
@@ -65,132 +71,93 @@ public final class ColoredLightEngine {
     }
 
     public boolean isActive() {
-        return active && LuxAddonConfig.get().coloredLightEnabled
-                && ModCompat.isLivingHorizonsActive()
-                && !ModCompat.isExternalShaderPackActive();
+        // A single tick-level decision, not reflective compatibility probes on every quad/vertex.
+        return active;
     }
 
     public void onConfigChanged() {
         LuxAddonConfig cfg = LuxAddonConfig.get();
-        boolean enabledChanged = cfg.coloredLightEnabled != lastColoredLightEnabled;
-        boolean satChanged = Math.abs(cfg.coloredLightSaturation - lastSaturation) > 1e-4f;
-        boolean filterChanged = cfg.stainedGlassFiltering != lastStainedGlass;
-
-        if (!enabledChanged && !satChanged && !filterChanged) {
-            return;
-        }
-
+        boolean propagationChanged = cfg.stainedGlassFiltering != lastStainedGlass
+                || cfg.autoModdedEmitterColors != lastAutoColors;
+        boolean meshChanged = cfg.coloredLightEnabled != lastColoredLightEnabled
+                || Math.abs(cfg.coloredLightSaturation - lastSaturation) > 1e-4f
+                || Math.abs(cfg.coloredLightDaytimeBoost - lastDaytimeBoost) > 1e-4f;
         lastColoredLightEnabled = cfg.coloredLightEnabled;
         lastSaturation = cfg.coloredLightSaturation;
         lastStainedGlass = cfg.stainedGlassFiltering;
-
-        ClientLevel prevLevel = currentLevel;
-        if (!cfg.coloredLightEnabled) {
-            reset();
-            if (prevLevel != null) {
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.levelRenderer != null) {
-                    mc.levelRenderer.allChanged();
-                }
-            }
-            return;
-        }
-
-        if (prevLevel != null) {
-            active = true;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.levelRenderer != null) {
-                mc.levelRenderer.allChanged();
-            }
-            signalWorker();
+        lastDaytimeBoost = cfg.coloredLightDaytimeBoost;
+        lastAutoColors = cfg.autoModdedEmitterColors;
+        if (currentLevel != null) {
+            refreshActiveState(cfg, propagationChanged, meshChanged);
         }
     }
 
     public void onChunkLoaded(ClientLevel level, LevelChunk chunk) {
-        if (!LuxAddonConfig.get().coloredLightEnabled || level == null || chunk == null) {
+        if (level == null || chunk == null) {
             return;
         }
         ensureLevel(level);
-        pendingChunkScans.add(chunk);
-        signalWorker();
+        loadedChunks.put(chunk.getPos().toLong(), chunk);
+        if (active) {
+            pendingChunkScans.add(chunk);
+        }
     }
 
-    public void onChunkUnloaded(int chunkX, int chunkZ, ClientLevel level) {
-        if (level == null) {
-            return;
+    public void onChunkUnloaded(LevelChunk chunk, ClientLevel level) {
+        if (currentLevel == level && loadedChunks.remove(chunk.getPos().toLong(), chunk) && active) {
+            synchronized (pendingBlockLock) {
+                pendingBlocks.forgetChunk(chunk.getPos().toLong());
+                pendingChunkUnloads.enqueue(chunk.getPos().toLong());
+            }
         }
-        storage.removeChunk(chunkX, chunkZ, level.getMinSection(), level.getMaxSection() - 1);
-        activeEmitters.keySet().removeIf(k -> (BlockPos.getX(k) >> 4) == chunkX && (BlockPos.getZ(k) >> 4) == chunkZ);
     }
 
     public void onBlockChanged(ClientLevel level, BlockPos pos) {
-        if (!LuxAddonConfig.get().coloredLightEnabled || level == null || pos == null) {
+        if (!active || level != currentLevel || pos == null) {
             return;
         }
-        ensureLevel(level);
-        active = true;
-        long packed = pos.asLong();
-
-        // Update lock-free emitter map immediately so GPU dynamic colored lights respond on the same frame
-        BlockState state = level.getBlockState(pos);
-        int immediateEmit = LightColorRegistry.getEmissionRgb4(state, EmptyBlockGetter.INSTANCE, pos);
-        if (immediateEmit != 0) {
-            activeEmitters.put(packed, immediateEmit);
-        } else {
-            activeEmitters.remove(packed);
-        }
-
-        if (RenderSystem.isOnRenderThread() && propagatorLock.tryLock()) {
-            try {
-                if (pendingResetClear) {
-                    propagator.clear();
-                    pendingResetClear = false;
-                }
-                LevelBlockQuery query = new LevelBlockQuery(level);
-                handleBlockUpdateLocked(query, packed);
-                if (propagator.hasPendingWork()) {
-                    propagator.propagate(storage, query, 512, (sx, sy, sz) -> {
-                        synchronized (dirtyLock) {
-                            dirtySectionsForRender.add(SectionPos.asLong(sx, sy, sz));
-                        }
-                    });
-                }
-            } finally {
-                propagatorLock.unlock();
-            }
-            flushDirtySections(Minecraft.getInstance(), 24);
-            if (hasAnyPendingWork()) {
-                ensureWorkerStarted();
-                signalWorker();
-            }
-            return;
-        }
-
         synchronized (pendingBlockLock) {
-            if (pendingBlockUpdates.size() < MAX_PENDING_BLOCK_UPDATES) {
-                pendingBlockUpdates.enqueue(packed);
+            long chunk = ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4);
+            if (active && currentLevel == level && loadedChunks.containsKey(chunk)) {
+                pendingBlocks.add(pos.asLong(), chunk);
             }
         }
-        ensureWorkerStarted();
-        signalWorker();
     }
 
     public void tickClient(ClientLevel level) {
-        LuxAddonConfig cfg = LuxAddonConfig.get();
-        if (!cfg.coloredLightEnabled || ModCompat.isExternalShaderPackActive()) {
-            active = false;
+        ensureLevel(level);
+        refreshActiveState(LuxAddonConfig.get(), false, false);
+        if (!active) {
             return;
         }
-        ensureLevel(level);
         ensureWorkerStarted();
-        active = true;
-
         if (hasAnyPendingWork()) {
             signalWorker();
         }
 
-        // Flush up to 24 sections per tick so placed lights propagate smoothly without delay
-        flushDirtySections(Minecraft.getInstance(), 24);
+        flushDirtySections(Minecraft.getInstance(), 8);
+    }
+
+    private void refreshActiveState(LuxAddonConfig cfg, boolean repropagate, boolean rebuild) {
+        // Baked vertex tint is independent of the deferred framebuffer pass. A shader pack that
+        // uses terrain vertex RGB can retain static color without letting Lux touch its targets.
+        boolean enabled = cfg.coloredLightEnabled && ModCompat.isLivingHorizonsActive()
+                && (!ModCompat.isExternalShaderPackActive()
+                    || (cfg.shaderPackStaticColoredLight && ModCompat.isEmbeddiumLoaded()));
+        boolean changed = active != enabled;
+        if (changed || repropagate) {
+            clearLighting();
+            active = enabled;
+            if (enabled) {
+                pendingChunkScans.addAll(loadedChunks.values());
+            }
+        }
+        if ((changed && !enabled) || (!changed && enabled && (rebuild || repropagate))) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.levelRenderer != null) {
+                mc.levelRenderer.allChanged();
+            }
+        }
     }
 
     private void ensureWorkerStarted() {
@@ -220,7 +187,7 @@ public final class ColoredLightEngine {
             return true;
         }
         synchronized (pendingBlockLock) {
-            if (!pendingBlockUpdates.isEmpty()) {
+            if (pendingBlocks.hasUpdates() || pendingBlocks.hasInvalidChunks() || !pendingChunkUnloads.isEmpty()) {
                 return true;
             }
         }
@@ -241,120 +208,173 @@ public final class ColoredLightEngine {
             } catch (InterruptedException ignored) {
                 continue;
             }
-            while (true) {
-                int gen = levelGeneration.get();
-                ClientLevel level = currentLevel;
-                LuxAddonConfig cfg = LuxAddonConfig.get();
-                if (level == null || !active || !cfg.coloredLightEnabled || ModCompat.isExternalShaderPackActive()) {
-                    break;
-                }
-                boolean didWork = processWorkerBatch(level, gen, cfg);
-                if (!didWork || levelGeneration.get() != gen || currentLevel != level || !hasAnyPendingWork()) {
-                    break;
-                }
-                LockSupport.parkNanos(250_000L);
+            int generation = levelGeneration.get();
+            ClientLevel level = currentLevel;
+            if (level != null && active) {
+                processWorkerBatch(level, generation, LuxAddonConfig.get());
             }
         }
     }
 
-    private boolean processWorkerBatch(ClientLevel level, int gen, LuxAddonConfig cfg) {
-        boolean didWork = false;
+    private void processWorkerBatch(ClientLevel level, int generation, LuxAddonConfig cfg) {
+        // One bounded batch per client tick. Do not self-schedule while the CPU is meshing.
+        // Recompute completed propagation before seeding more chunks to avoid flooding the queue.
+        propagatorLock.lock();
         try {
-            int chunkBudget = 4;
-            while (chunkBudget-- > 0) {
-                if (levelGeneration.get() != gen || currentLevel != level) {
-                    return false;
+            if (levelGeneration.get() != generation || currentLevel != level || !active) {
+                return;
+            }
+            ColoredLightStorage batchStorage = storage;
+            if (pendingResetClear) {
+                propagator.clear();
+                pendingResetClear = false;
+            }
+            workerDirty.clear();
+            LevelBlockQuery query = new LevelBlockQuery(level);
+            long deadline = System.nanoTime() + 3_000_000L;
+            for (int i = 0; i < cfg.coloredLightUpdatesPerTick
+                    && levelGeneration.get() == generation && System.nanoTime() < deadline; i++) {
+                long packed;
+                boolean unload;
+                synchronized (pendingBlockLock) {
+                    if (levelGeneration.get() != generation) {
+                        return;
+                    }
+                    unload = !pendingChunkUnloads.isEmpty();
+                    if (unload) {
+                        packed = pendingChunkUnloads.dequeueLong();
+                    } else if (!pendingBlocks.hasInvalidChunks() && pendingBlocks.hasUpdates()) {
+                        packed = pendingBlocks.takeUpdate();
+                    } else {
+                        break;
+                    }
                 }
-                LevelChunk chunk = pendingChunkScans.poll();
+                if (unload) {
+                    invalidateChunkLight(batchStorage, level, packed);
+                } else if (level.getChunkSource().getChunkNow(BlockPos.getX(packed) >> 4, BlockPos.getZ(packed) >> 4) != null) {
+                    handleBlockUpdateLocked(batchStorage, query, packed);
+                }
+            }
+
+            // At most one recovery scan per batch. Drain old propagation before invalidating
+            // another chunk so repeated bursts cannot grow a second unbounded work queue.
+            if (!propagator.hasPendingWork() && System.nanoTime() < deadline) {
+                LevelChunk invalidated = null;
+                synchronized (pendingBlockLock) {
+                    if (levelGeneration.get() != generation) {
+                        return;
+                    }
+                    if (pendingBlocks.hasInvalidChunks()) {
+                        invalidated = loadedChunks.get(pendingBlocks.takeInvalidChunk());
+                    }
+                }
+                if (invalidated != null) {
+                    long chunkKey = invalidated.getPos().toLong();
+                    invalidateChunkLight(batchStorage, level, chunkKey);
+                    if (loadedChunks.get(chunkKey) == invalidated) {
+                        scanChunkEmitters(batchStorage, invalidated);
+                        changeChunkBoundary(batchStorage, level, invalidated.getPos().x, invalidated.getPos().z, true);
+                    }
+                }
+            }
+            while (!propagator.hasPendingWork() && System.nanoTime() < deadline) {
+                LevelChunk chunk;
+                synchronized (pendingBlockLock) {
+                    if (levelGeneration.get() != generation) {
+                        return;
+                    }
+                    chunk = pendingChunkScans.poll();
+                }
                 if (chunk == null) {
                     break;
                 }
-                didWork = true;
-                scanChunkEmitters(chunk, level.getMinSection());
-            }
-
-            LevelBlockQuery query = new LevelBlockQuery(level);
-            int blockBudget = 64;
-            while (blockBudget-- > 0) {
-                if (levelGeneration.get() != gen || currentLevel != level) {
-                    return false;
+                if (loadedChunks.get(chunk.getPos().toLong()) == chunk) {
+                    scanChunkEmitters(batchStorage, chunk);
+                    changeChunkBoundary(batchStorage, level, chunk.getPos().x, chunk.getPos().z, true);
                 }
-                long packedPos;
-                synchronized (pendingBlockLock) {
-                    if (pendingBlockUpdates.isEmpty()) {
-                        break;
-                    }
-                    packedPos = pendingBlockUpdates.dequeueLong();
+            }
+            int remaining = Math.min(4096, cfg.coloredLightUpdatesPerTick * 32);
+            while (remaining > 0 && propagator.hasPendingWork()
+                    && levelGeneration.get() == generation && System.nanoTime() < deadline) {
+                int steps = propagator.propagate(batchStorage, query, Math.min(remaining, 256), this::markDirty);
+                remaining -= steps;
+            }
+            synchronized (dirtyLock) {
+                if (levelGeneration.get() == generation) {
+                    dirtySectionsForRender.addAll(workerDirty);
                 }
-                didWork = true;
-                handleBlockUpdate(query, packedPos);
             }
-
-            if (levelGeneration.get() != gen || currentLevel != level) {
-                return false;
+        } catch (RuntimeException e) {
+            if (!loggedWorkerFailure) {
+                loggedWorkerFailure = true;
+                LivingHorizonsLuxMod.LOGGER.warn("Colored light propagation failed", e);
             }
-            int steps = 0;
-            propagatorLock.lock();
-            try {
-                if (pendingResetClear) {
-                    propagator.clear();
-                    pendingResetClear = false;
-                } else if (propagator.hasPendingWork() && levelGeneration.get() == gen && currentLevel == level) {
-                    int stepBudget = Math.min(512, cfg.coloredLightUpdatesPerTick * 8);
-                    steps = propagator.propagate(storage, query, stepBudget, (sx, sy, sz) -> {
-                        synchronized (dirtyLock) {
-                            dirtySectionsForRender.add(SectionPos.asLong(sx, sy, sz));
-                        }
-                    });
-                }
-            } finally {
-                propagatorLock.unlock();
-            }
-            if (steps > 0) {
-                didWork = true;
-            }
-        } catch (Throwable ignored) {
-            // Protect worker from transient chunk unloads or modded block state edge cases
+        } finally {
+            propagatorLock.unlock();
         }
-        return didWork;
     }
 
-    private void scanChunkEmitters(LevelChunk chunk, int minSec) {
-        int baseX = chunk.getPos().getMinBlockX();
-        int baseZ = chunk.getPos().getMinBlockZ();
-        LevelChunkSection[] sections = chunk.getSections();
-        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-
-        for (int sIdx = 0; sIdx < sections.length; sIdx++) {
-            LevelChunkSection sec = sections[sIdx];
-            if (sec == null || sec.hasOnlyAir()) {
-                continue;
+    private void invalidateChunkLight(ColoredLightStorage storage, ClientLevel level, long chunk) {
+        int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
+        changeChunkBoundary(storage, level, x, z, false);
+        int minY = level.getMinSection(), maxY = level.getMaxSection();
+        for (int sy = minY; sy < maxY; sy++) {
+            if (storage.hasSection(SectionPos.asLong(x, sy, z))) {
+                markDirty(x, sy, z);
+                markDirty(x - 1, sy, z);
+                markDirty(x + 1, sy, z);
+                markDirty(x, sy, z - 1);
+                markDirty(x, sy, z + 1);
             }
-            int baseY = (minSec + sIdx) << 4;
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++) {
-                        BlockState state = sec.getBlockState(x, y, z);
-                        if (state.getLightEmission() <= 0) {
-                            continue;
-                        }
-                        int wx = baseX + x;
-                        int wy = baseY + y;
-                        int wz = baseZ + z;
-                        mpos.set(wx, wy, wz);
-                        int emit = LightColorRegistry.getEmissionRgb4(state, EmptyBlockGetter.INSTANCE, mpos);
-                        if (emit != 0) {
-                            activeEmitters.put(BlockPos.asLong(wx, wy, wz), emit);
-                            int prev = storage.getLight(wx, wy, wz);
-                            int merged = Rgb4Color.componentMax(prev, emit);
-                            if (merged != prev) {
-                                storage.setLight(wx, wy, wz, merged);
-                                propagatorLock.lock();
-                                try {
-                                    propagator.enqueueIncrease(wx, wy, wz, merged);
-                                } finally {
-                                    propagatorLock.unlock();
-                                }
+        }
+        storage.removeChunk(x, z, minY, maxY - 1);
+    }
+
+    private void markDirty(int sx, int sy, int sz) {
+        workerDirty.add(SectionPos.asLong(sx, sy, sz));
+    }
+
+    private void scanChunkEmitters(ColoredLightStorage storage, LevelChunk chunk) {
+        // Reuse Forge's palette-filtered light-source scan and contextual emission lookup.
+        chunk.findBlockLightSources((pos, state) -> {
+            int emit = LightColorRegistry.getEmissionRgb4(state, chunk, pos);
+            if (emit == 0) {
+                return;
+            }
+            int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+            int prev = storage.getLight(x, y, z);
+            int merged = Rgb4Color.componentMax(prev, emit);
+            if (merged != prev) {
+                storage.setLight(x, y, z, merged);
+                propagator.enqueueIncrease(x, y, z, merged);
+                ColoredLightPropagator.markSectionAndBorders(this::markDirty, x, y, z);
+            }
+        });
+    }
+
+    private void changeChunkBoundary(ColoredLightStorage storage, ClientLevel level, int chunkX, int chunkZ,
+                                     boolean entering) {
+        // On load, introduce existing light from the neighboring face into the new chunk.
+        // On unload, propagate darkness from the old face so neighbors don't retain ghost light.
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            int dx = direction.getStepX(), dz = direction.getStepZ();
+            int sampleChunkX = chunkX + (entering ? dx : 0), sampleChunkZ = chunkZ + (entering ? dz : 0);
+            int sideX = entering ? -dx : dx, sideZ = entering ? -dz : dz;
+            int baseX = (sampleChunkX << 4) + (sideX > 0 ? 15 : 0);
+            int baseZ = (sampleChunkZ << 4) + (sideZ > 0 ? 15 : 0);
+            for (int sy = level.getMinSection(); sy < level.getMaxSection(); sy++) {
+                if (!storage.hasSection(SectionPos.asLong(sampleChunkX, sy, sampleChunkZ))) {
+                    continue;
+                }
+                for (int y = sy << 4; y < ((sy + 1) << 4); y++) {
+                    for (int offset = 0; offset < 16; offset++) {
+                        int x = baseX + (dx == 0 ? offset : 0), z = baseZ + (dz == 0 ? offset : 0);
+                        int value = storage.getLight(x, y, z);
+                        if (Rgb4Color.maxComponent(value) > 1) {
+                            if (entering) {
+                                propagator.enqueueIncrease(x, y, z, value);
+                            } else {
+                                propagator.enqueueDecrease(x, y, z, value);
                             }
                         }
                     }
@@ -363,16 +383,7 @@ public final class ColoredLightEngine {
         }
     }
 
-    private void handleBlockUpdate(LevelBlockQuery query, long packedPos) {
-        propagatorLock.lock();
-        try {
-            handleBlockUpdateLocked(query, packedPos);
-        } finally {
-            propagatorLock.unlock();
-        }
-    }
-
-    private void handleBlockUpdateLocked(LevelBlockQuery query, long packedPos) {
+    private void handleBlockUpdateLocked(ColoredLightStorage storage, LevelBlockQuery query, long packedPos) {
         int x = BlockPos.getX(packedPos);
         int y = BlockPos.getY(packedPos);
         int z = BlockPos.getZ(packedPos);
@@ -380,33 +391,20 @@ public final class ColoredLightEngine {
         BlockState state = query.getState(x, y, z);
         int emit = query.getEmissionRgb4(x, y, z);
 
-        if (prev != 0 && (emit == 0 || state.canOcclude())) {
+        if (prev != 0 && prev != emit) {
             storage.setLight(x, y, z, 0);
             propagator.enqueueDecrease(x, y, z, prev);
         }
         if (emit != 0) {
-            activeEmitters.put(packedPos, emit);
             storage.setLight(x, y, z, emit);
             propagator.enqueueIncrease(x, y, z, emit);
-        } else {
-            activeEmitters.remove(packedPos);
-            if (!state.canOcclude()) {
-                // Re-seed from brightest neighbor if block was broken/opened
-                int best = 0;
-                for (Direction dir : Direction.values()) {
-                    int nVal = storage.getLight(x + dir.getStepX(), y + dir.getStepY(), z + dir.getStepZ());
-                    best = Rgb4Color.componentMax(best, nVal);
-                }
-                if (Rgb4Color.maxComponent(best) > 1) {
-                    propagator.enqueueIncrease(x, y, z, best);
-                }
-            }
+        } else if (!state.canOcclude()) {
+            // Re-seed from real source positions; queueing the newly empty position cannot
+            // work because the propagator deliberately reads the current value from storage.
+            propagator.reseedFromNeighbors(storage, x, y, z);
         }
-        synchronized (dirtyLock) {
-            ColoredLightPropagator.markSectionAndBorders(
-                    (sx, sy, sz) -> dirtySectionsForRender.add(SectionPos.asLong(sx, sy, sz)),
-                    x, y, z
-            );
+        if (prev != 0 || emit != 0) {
+            ColoredLightPropagator.markSectionAndBorders(this::markDirty, x, y, z);
         }
     }
 
@@ -436,31 +434,27 @@ public final class ColoredLightEngine {
      * Samples the RGB color tint multiplier for a vertex/block position.
      * Safe to call from Embeddium chunk meshing worker threads.
      */
-    public void sampleTintMultiplier(BlockAndTintGetter level, BlockPos pos, int blockLight, int skyLight, float[] outRgb) {
-        outRgb[0] = 1.0f;
-        outRgb[1] = 1.0f;
-        outRgb[2] = 1.0f;
-        if (!isActive() || blockLight <= 0) {
+    public void sampleTintMultiplier(BlockPos pos, Direction face, int blockLight, int skyLight, float[] outRgb) {
+        calculateTint(isActive() && blockLight > 0 ? samplePackedTint(pos, face) : 0,
+                blockLight, skyLight, outRgb);
+    }
+
+    public int samplePackedTint(BlockPos pos, Direction face) {
+        ColoredLightStorage current = storage;
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        int packed = current.getLight(x, y, z);
+        if (packed == 0 && face != null) {
+            // Solid surfaces receive color from the adjacent air on the face's own side.
+            return current.getLight(x + face.getStepX(), y + face.getStepY(), z + face.getStepZ());
+        }
+        return packed;
+    }
+
+    private static void calculateTint(int packed, int blockLight, int skyLight, float[] outRgb) {
+        if (packed == 0 || blockLight <= 0) {
+            outRgb[0] = outRgb[1] = outRgb[2] = 1.0f;
             return;
         }
-        int packed = storage.getLight(pos.getX(), pos.getY(), pos.getZ());
-        if (packed == 0) {
-            // Check 6 neighbors gently for faces adjacent to solid emissive blocks
-            int x = pos.getX();
-            int y = pos.getY();
-            int z = pos.getZ();
-            packed = Rgb4Color.componentMax(
-                    Rgb4Color.componentMax(storage.getLight(x + 1, y, z), storage.getLight(x - 1, y, z)),
-                    Rgb4Color.componentMax(
-                            Rgb4Color.componentMax(storage.getLight(x, y + 1, z), storage.getLight(x, y - 1, z)),
-                            Rgb4Color.componentMax(storage.getLight(x, y, z + 1), storage.getLight(x, y, z - 1))
-                    )
-            );
-            if (packed == 0) {
-                return;
-            }
-        }
-
         Rgb4Color.toNormalizedTint(packed, outRgb);
         // Weight tint by block-light share vs sky-light with user-configurable daytime boost
         LuxAddonConfig cfg = LuxAddonConfig.get();
@@ -475,30 +469,6 @@ public final class ColoredLightEngine {
         outRgb[2] = 1.0f + (outRgb[2] - 1.0f) * mixAmount;
     }
 
-    @FunctionalInterface
-    public interface EmitterConsumer {
-        void accept(double wx, double wy, double wz, int rgb4, double distSq);
-    }
-
-    public void collectNearbyEmitters(double camX, double camY, double camZ, double maxDistSq, EmitterConsumer consumer) {
-        if (!isActive() || activeEmitters.isEmpty()) {
-            return;
-        }
-        for (var entry : activeEmitters.entrySet()) {
-            long packed = entry.getKey();
-            double wx = BlockPos.getX(packed) + 0.5;
-            double wy = BlockPos.getY(packed) + 0.5;
-            double wz = BlockPos.getZ(packed) + 0.5;
-            double dx = wx - camX;
-            double dy = wy - camY;
-            double dz = wz - camZ;
-            double distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq <= maxDistSq) {
-                consumer.accept(wx, wy, wz, entry.getValue(), distSq);
-            }
-        }
-    }
-
     public static int multiplyAbgrColor(int abgr, float rMul, float gMul, float bMul) {
         int a = (abgr >>> 24) & 0xFF;
         int b = (abgr >>> 16) & 0xFF;
@@ -511,14 +481,14 @@ public final class ColoredLightEngine {
         return (a << 24) | (nb << 16) | (ng << 8) | nr;
     }
 
-    public static int packClientBlockTint(BlockAndTintGetter level, BlockPos pos, int packedLight, int abgrColor) {
+    public static int packClientBlockTint(int rgb4, int packedLight, int abgrColor) {
         int blockLight = (packedLight >>> 4) & 0xF;
         int skyLight = (packedLight >>> 20) & 0xF;
-        if (blockLight <= 0) {
+        if (rgb4 == 0 || blockLight <= 0) {
             return abgrColor;
         }
         float[] mul = SCRATCH_RGB.get();
-        INSTANCE.sampleTintMultiplier(level, pos, blockLight, skyLight, mul);
+        calculateTint(rgb4, blockLight, skyLight, mul);
         return multiplyAbgrColor(abgrColor, mul[0], mul[1], mul[2]);
     }
 
@@ -534,8 +504,15 @@ public final class ColoredLightEngine {
     }
 
     public void reset() {
+        clearLighting();
+        loadedChunks.clear();
+        currentLevel = null;
+    }
+
+    private void clearLighting() {
+        active = false;
         levelGeneration.incrementAndGet();
-        storage.clear();
+        storage = new ColoredLightStorage();
         if (propagatorLock.tryLock()) {
             try {
                 propagator.clear();
@@ -544,18 +521,18 @@ public final class ColoredLightEngine {
                 propagatorLock.unlock();
             }
         } else {
+            // The old worker can finish on its previous storage; reset its queues before
+            // consuming any of the new world's updates.
             pendingResetClear = true;
         }
         synchronized (pendingBlockLock) {
-            pendingBlockUpdates.clear();
+            pendingBlocks.clear();
+            pendingChunkUnloads.clear();
+            pendingChunkScans.clear();
         }
-        pendingChunkScans.clear();
         synchronized (dirtyLock) {
             dirtySectionsForRender.clear();
         }
-        activeEmitters.clear();
-        currentLevel = null;
-        active = false;
     }
 
     /**
@@ -624,11 +601,14 @@ public final class ColoredLightEngine {
         @Override
         public boolean isOpaque(int x, int y, int z) {
             BlockState state = getState(x, y, z);
+            if (lastChunk == null) {
+                return true;
+            }
             if (!state.canOcclude()) {
                 return false;
             }
             try {
-                return state.getLightBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) >= 15;
+                return state.getLightBlock(level, mpos.set(x, y, z)) >= 15;
             } catch (Throwable ignored) {
                 return true;
             }
@@ -637,7 +617,7 @@ public final class ColoredLightEngine {
         @Override
         public int getEmissionRgb4(int x, int y, int z) {
             mpos.set(x, y, z);
-            return LightColorRegistry.getEmissionRgb4(getState(x, y, z), EmptyBlockGetter.INSTANCE, mpos);
+            return LightColorRegistry.getEmissionRgb4(getState(x, y, z), level, mpos);
         }
 
         @Override

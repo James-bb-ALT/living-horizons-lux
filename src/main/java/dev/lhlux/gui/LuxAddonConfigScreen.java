@@ -241,6 +241,10 @@ public final class LuxAddonConfigScreen extends Screen {
                 cy += row;
                 addToggle(x, cy, colW, "option.livinghorizons_lux.dhDepthCompat", cfg.dhDepthCompat, v -> cfg.dhDepthCompat = v);
                 cy += row;
+                addToggle(x, cy, colW, "option.livinghorizons_lux.dhAtmosphere", cfg.dhAtmosphere, v -> cfg.dhAtmosphere = v);
+                cy += row;
+                addToggle(x, cy, colW, "option.livinghorizons_lux.dhAtmosphereDepth", cfg.dhAtmosphereDepth, v -> cfg.dhAtmosphereDepth = v);
+                cy += row;
                 addSlider(x, cy, colW, "option.livinghorizons_lux.bloomMaxDistance", 48f, 384f, cfg.bloomMaxDistance,
                         v -> cfg.bloomMaxDistance = Math.round(v), v -> Math.round(v) + "m");
                 cy += row;

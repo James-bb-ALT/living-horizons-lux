@@ -4,6 +4,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.compat.DistantHorizonsCompat;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.render.FrameMatrixCache;
@@ -18,7 +19,7 @@ import org.lwjgl.opengl.GL11;
 /**
  * Temporal Depth-Reprojection + Optical Interpolation Frame Generation engine.
  * On synthetic frames, skips heavy world/chunk/LivingHorizons world-light passes and warps the previous
- * real frame + Distant Horizons sky/far-plane accurately into the current camera pose using a signed
+ * real frame into the current camera pose using a signed
  * RGBA16F motion buffer, while letting the first-person hand and GUI/HUD render natively at full framerate.
  */
 public final class FrameGenSystem {
@@ -61,6 +62,15 @@ public final class FrameGenSystem {
         return INSTANCE;
     }
 
+    public boolean isGuardedByDh() {
+        return DistantHorizonsCompat.isDistantHorizonsRenderingActive();
+    }
+
+    private boolean isPipelineCompatible() {
+        return !isGuardedByDh() && !Minecraft.useShaderTransparency()
+                && !ModCompat.isExternalShaderPackActive();
+    }
+
     public boolean isCurrentFrameSynthetic() {
         return currentFrameSynthetic;
     }
@@ -85,7 +95,9 @@ public final class FrameGenSystem {
     public boolean beginWorldFrame(Minecraft mc) {
         currentFrameSynthetic = false;
         LuxAddonConfig cfg = LuxAddonConfig.get();
-        if (!cfg.frameGenMode.isEnabled()) {
+        if (!cfg.frameGenMode.isEnabled() || !isPipelineCompatible()) {
+            cadence.reset();
+            hasPreviousRealFrame = false;
             return false;
         }
 
@@ -139,7 +151,7 @@ public final class FrameGenSystem {
      * Captures the freshly rendered real world frame (after Living Horizons WorldLight + Selective Bloom + LSR).
      */
     public void captureRealWorldFrame(Minecraft mc) {
-        if (currentFrameSynthetic || !LuxAddonConfig.get().frameGenMode.isEnabled()) {
+        if (currentFrameSynthetic || !LuxAddonConfig.get().frameGenMode.isEnabled() || !isPipelineCompatible()) {
             return;
         }
         RenderTarget main = mc.getMainRenderTarget();

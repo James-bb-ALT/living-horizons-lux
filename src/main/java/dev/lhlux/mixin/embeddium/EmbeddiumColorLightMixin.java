@@ -1,57 +1,52 @@
 package dev.lhlux.mixin.embeddium;
 
 import dev.lhlux.coloredlight.ColoredLightEngine;
-import me.jellysquid.mods.sodium.client.render.chunk.compile.ChunkBuildBuffers;
+import me.jellysquid.mods.sodium.client.model.light.data.QuadLightData;
+import me.jellysquid.mods.sodium.client.model.quad.BakedQuadView;
+import me.jellysquid.mods.sodium.client.render.chunk.compile.buffers.ChunkModelBuilder;
 import me.jellysquid.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderContext;
+import me.jellysquid.mods.sodium.client.render.chunk.terrain.material.Material;
 import me.jellysquid.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
-import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Applies per-block RGB colored lighting to Embeddium chunk vertices while preserving the alpha byte
- * (which Living Horizons uses for plant/water sway markers).
- */
+/** Tint Embeddium terrain vertices before encoding, preserving Living Horizons' alpha markers. */
 @Pseudo
 @Mixin(targets = "me.jellysquid.mods.sodium.client.render.chunk.compile.pipeline.BlockRenderer", remap = false, priority = 1200)
 public abstract class EmbeddiumColorLightMixin {
-    @Unique
-    private BlockRenderContext lhlux$context;
+    @Shadow @Final private ChunkVertexEncoder.Vertex[] vertices;
 
-    @Inject(
-            method = "renderModel(Lme/jellysquid/mods/sodium/client/render/chunk/compile/pipeline/BlockRenderContext;Lme/jellysquid/mods/sodium/client/render/chunk/compile/ChunkBuildBuffers;)V",
-            at = @At("HEAD"),
-            require = 0
-    )
-    private void lhlux$captureContext(BlockRenderContext context, ChunkBuildBuffers buffers, CallbackInfo ci) {
-        this.lhlux$context = context;
-    }
-
-    @ModifyArg(
-            method = "writeGeometry",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lme/jellysquid/mods/sodium/client/render/chunk/vertex/builder/ChunkMeshBufferBuilder;push([Lme/jellysquid/mods/sodium/client/render/chunk/vertex/format/ChunkVertexEncoder$Vertex;Lme/jellysquid/mods/sodium/client/render/chunk/terrain/material/Material;)V"
-            ),
-            index = 0,
-            require = 0
-    )
-    private ChunkVertexEncoder.Vertex[] lhlux$tintVertices(ChunkVertexEncoder.Vertex[] vertices) {
-        BlockRenderContext ctx = this.lhlux$context;
-        if (ctx == null || !ColoredLightEngine.get().isActive()) {
-            return vertices;
+    @Inject(method = "writeGeometry", at = @At(
+            value = "INVOKE",
+            target = "Lme/jellysquid/mods/sodium/client/render/chunk/vertex/builder/ChunkMeshBufferBuilder;push([Lme/jellysquid/mods/sodium/client/render/chunk/vertex/format/ChunkVertexEncoder$Vertex;Lme/jellysquid/mods/sodium/client/render/chunk/terrain/material/Material;)V"
+    ), require = 0)
+    private void lhlux$tintVertices(BlockRenderContext ctx, ChunkModelBuilder builder, Vec3 offset, Material material,
+                                    BakedQuadView quad, int[] colors, QuadLightData lightData, CallbackInfo ci) {
+        ColoredLightEngine engine = ColoredLightEngine.get();
+        if (!engine.isActive()) {
+            return;
         }
         int count = Math.min(vertices.length, 4);
+        int blockLight = 0;
         for (int i = 0; i < count; i++) {
-            ChunkVertexEncoder.Vertex v = vertices[i];
-            int origAlpha = v.color & 0xFF000000;
-            int tinted = ColoredLightEngine.packClientBlockTint(ctx.localSlice(), ctx.pos(), v.light, v.color);
-            v.color = origAlpha | (tinted & 0x00FFFFFF);
+            blockLight |= vertices[i].light & 0xF0;
         }
-        return vertices;
+        if (blockLight == 0) {
+            return;
+        }
+        int rgb4 = engine.samplePackedTint(ctx.pos(), quad.getLightFace());
+        if (rgb4 == 0) {
+            return;
+        }
+        for (int i = 0; i < count; i++) {
+            ChunkVertexEncoder.Vertex vertex = vertices[i];
+            vertex.color = ColoredLightEngine.packClientBlockTint(rgb4, vertex.light, vertex.color);
+        }
     }
 }
