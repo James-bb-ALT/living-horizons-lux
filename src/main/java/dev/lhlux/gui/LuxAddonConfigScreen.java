@@ -22,7 +22,8 @@ public final class LuxAddonConfigScreen extends Screen {
         PERFORMANCE("screen.livinghorizons_lux.tab.performance"),
         COMPAT("screen.livinghorizons_lux.tab.compat"),
         EXPERIMENTAL("screen.livinghorizons_lux.tab.experimental"),
-        PRESETS("screen.livinghorizons_lux.tab.presets");
+        PRESETS("screen.livinghorizons_lux.tab.presets"),
+        BIOME_AMBIENCE("screen.livinghorizons_lux.tab.biome_ambience");
 
         final String key;
 
@@ -49,7 +50,7 @@ public final class LuxAddonConfigScreen extends Screen {
         sectionLabels.clear();
 
         Tab[] tabs = Tab.values();
-        int tabWidth = Math.min(96, Math.max(50, (width - 24) / tabs.length - 4));
+        int tabWidth = Math.min(96, Math.max(32, (width - 24) / tabs.length - 4));
         int totalTabW = tabs.length * tabWidth + (tabs.length - 1) * 4;
         int startX = (width - totalTabW) / 2;
 
@@ -94,6 +95,14 @@ public final class LuxAddonConfigScreen extends Screen {
         int rightX = width / 2 + 4;
 
         switch (currentTab) {
+            case BIOME_AMBIENCE -> {
+                addSection(width / 2, y, Component.translatable("screen.livinghorizons_lux.section.biome_ambience"), 0xBDEDB8, true);
+                addToggle(x, y + 16, colW, "option.livinghorizons_lux.biomeAmbientParticles",
+                        cfg.biomeAmbientParticles, v -> cfg.biomeAmbientParticles = v);
+                addSlider(x, y + 16 + row, colW, "option.livinghorizons_lux.biomeAmbientDensity", 0f, 2f,
+                        cfg.biomeAmbientDensity, v -> cfg.biomeAmbientDensity = v, v -> Math.round(v * 100) + "%");
+            }
+
             case COLORED_LIGHT -> {
                 if (twoCol) {
                     addSection(leftX, y, Component.translatable("screen.livinghorizons_lux.section.cl_engine"), 0xFFE0A8, false);

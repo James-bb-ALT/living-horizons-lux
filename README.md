@@ -52,3 +52,18 @@ A integração não se aplica a shaderpacks externos, câmera na água/lava, efe
 2. Compare um lago iluminado com uma caverna totalmente submersa sem entrada de sol. No caminho GPU, a projeção é limitada à coluna de água aberta e conectada; o caminho original do Living Horizons usa uma proteção conservadora para a câmera submersa. Confira também o movimento da animação e uma transição lago → caverna com a mesma exposição.
 3. Repita com DH 3.3.3 e 3.4.1: a névoa nativa não deve sumir com resize, reload de recursos ou alternância do overlay. O F3 indica `FG:DH-Guard` quando solicitado enquanto DH está ativo. Retomar o FrameGen após desligar o renderizador do DH exige gerar novo histórico.
 4. Para comparar performance, use o mesmo mundo, câmera e resolução. Meça tempo de quadro (mediana e p95), com uma luz móvel fora da tela, uma luz perto e várias sobrepostas. O orçamento é regional: pode usar a tela inteira para luz que cruza o plano próximo, por segurança. Não se espera iluminação RGB ou sombras CSM nos LODs.
+
+### Partículas por bioma
+
+Em **F8 → Biomas**, ligue/desligue a camada extra e regule a densidade de 0 a 200%. O Lux
+amostra posições próximas em chunks carregados. Ele escolhe o efeito pelo bioma da posição
+amostrada, não pelo centro da câmera: a transição entre dois biomas não precisa trocar tudo de uma vez.
+Há perfis para campos, campos floridos, florestas, outono, selvas, brejos, areia, neve, montanhas,
+áreas vulcânicas, margens, água e cavernas. A seleção combina nomes, tags e clima; não requer os
+outros mods e funciona também com biomas adicionados por datapack no servidor.
+
+Exemplos: pólen rosado em Sakura Grove (Terralith), partículas cor de folha no Autumnal Maple Forest
+(Regions Unexplored), esporos em Bioshroom Caves e clarões discretos em brejos à noite. O Lux
+preserva as partículas originais e diminui a contribuição extra nos biomas que já definem
+um efeito ambiente. Com Partículas Reduzidas a camada cai pela metade, e com Mínimas é desligada.
+Não há passe de tela extra, alteração de bioma ou partículas sobre o terreno que existe apenas como LOD.
