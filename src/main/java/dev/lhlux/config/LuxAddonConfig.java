@@ -40,6 +40,8 @@ public final class LuxAddonConfig {
 
     // Colored Lighting (Per-Block RGB & GPU Deferred Dynamic Lights)
     public boolean coloredLightEnabled = true;
+    // Only affects static terrain colors. External packs always own the deferred framebuffer.
+    public boolean shaderPackStaticColoredLight = false;
     public boolean gpuDynamicColoredLights = true;
     public boolean gpuComputeLightingEnabled = true;
     public boolean handheldColoredLight = true;
@@ -213,6 +215,7 @@ public final class LuxAddonConfig {
         this.suppressLivingHorizonsVoxelShadows = other.suppressLivingHorizonsVoxelShadows;
 
         this.coloredLightEnabled = other.coloredLightEnabled;
+        this.shaderPackStaticColoredLight = other.shaderPackStaticColoredLight;
         this.gpuDynamicColoredLights = other.gpuDynamicColoredLights;
         this.gpuComputeLightingEnabled = other.gpuComputeLightingEnabled;
         this.handheldColoredLight = other.handheldColoredLight;

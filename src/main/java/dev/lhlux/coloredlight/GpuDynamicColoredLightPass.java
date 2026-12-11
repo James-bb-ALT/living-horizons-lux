@@ -68,6 +68,7 @@ public final class GpuDynamicColoredLightPass {
     private boolean usingComputePath;
     private boolean loggedComputeFailure;
     private boolean loggedFirstActivePass;
+    private boolean loggedFragmentFailure;
 
     private GpuDynamicColoredLightPass() {
     }
@@ -107,13 +108,13 @@ public final class GpuDynamicColoredLightPass {
 
         RenderTarget main = mc.getMainRenderTarget();
         FrameMatrixCache frame = FrameMatrixCache.get();
-        if (main == null || main.width < 16 || main.height < 16 || !frame.isValid()) {
+        if (main == null || main.width < 16 || main.height < 16 || main.getDepthTextureId() <= 0 || !frame.isValid()) {
             activeCount = 0;
             usingComputePath = false;
             return;
         }
 
-        boolean tryCompute = cfg.gpuComputeLightingEnabled && computeShader.ensureCompiled();
+        boolean tryCompute = cfg.gpuComputeLightingEnabled && !loggedComputeFailure && computeShader.ensureCompiled();
         currentGatherCap = tryCompute ? MAX_COMPUTE_LIGHTS : MAX_GL33_LIGHTS;
         double range = tryCompute ? COMPUTE_GATHER_RANGE : GL33_GATHER_RANGE;
 
@@ -223,7 +224,11 @@ public final class GpuDynamicColoredLightPass {
             fragmentShader.setFloat("DaylightFactor", frame.daylightFactor());
             fragmentShader.setFloat("DaytimeBoost", cfg.coloredLightDaytimeBoost);
             PostProcessSwapChain.drawFullscreenQuad();
-        } catch (Throwable ignored) {
+        } catch (RuntimeException e) {
+            if (!loggedFragmentFailure) {
+                loggedFragmentFailure = true;
+                LivingHorizonsLuxMod.LOGGER.warn("Fragment colored light pass failed", e);
+            }
         }
     }
 
@@ -310,19 +315,8 @@ public final class GpuDynamicColoredLightPass {
             }
         }
 
-        // 3. Nearby placed colored emitters for instant smooth per-pixel radius pools & 0ms updates
-        ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
-            int level = Rgb4Color.maxComponent(rgb4);
-            if (level <= 0) {
-                return;
-            }
-            float r = Rgb4Color.red(rgb4) / (float) level;
-            float g = Rgb4Color.green(rgb4) / (float) level;
-            float b = Rgb4Color.blue(rgb4) / (float) level;
-            float radius = (3.0f + level * 0.65f) * radiusScale;
-            float intensity = (level / 15.0f) * 0.85f;
-            insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
-        });
+        // Placed emitters are already represented by propagated light baked into the
+        // chunk mesh. Re-lighting them here doubled the work and drew light through walls.
     }
 
     private void addPlayerHeldLights(Player player, Vector3f cam, float partialTick, float radiusScale, boolean isLocal) {
