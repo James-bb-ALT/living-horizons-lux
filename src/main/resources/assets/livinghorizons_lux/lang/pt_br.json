@@ -76,6 +76,8 @@
   "option.livinghorizons_lux.frameGenMode": "Geração de Quadros",
   "option.livinghorizons_lux.frameGenTargetFps": "FPS Alvo Adaptativo",
   "option.livinghorizons_lux.frameGenMaxCameraSnapDegrees": "Corte de Giro Rápido",
+  "option.livinghorizons_lux.dhAtmosphere": "Atmosfera no DH",
+  "option.livinghorizons_lux.dhAtmosphereDepth": "Profundidade da atmosfera DH",
   "option.livinghorizons_lux.dhDepthCompat": "Compat. Distant Horizons",
   "option.livinghorizons_lux.showF3Debug": "Mostrar Debug no F3"
 }

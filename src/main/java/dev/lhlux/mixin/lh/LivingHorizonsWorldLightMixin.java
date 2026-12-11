@@ -1,6 +1,7 @@
 package dev.lhlux.mixin.lh;
 
 import dev.lhlux.compat.ModCompat;
+import dev.lhlux.compat.DhAtmosphere;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.shadows.CascadedShadowEngine;
@@ -29,11 +30,19 @@ public abstract class LivingHorizonsWorldLightMixin {
     private static void lhlux$skipOnSyntheticFrame(Minecraft mc, float partialTick, CallbackInfo ci) {
         if (FrameGenSystem.get().isCurrentFrameSynthetic()) {
             ci.cancel();
+        } else {
+            DhAtmosphere.enterWorldLight();
         }
+    }
+
+    @Inject(method = "apply", at = @At("RETURN"))
+    private static void lhlux$endWorldLight(Minecraft mc, float partialTick, CallbackInfo ci) {
+        DhAtmosphere.exitWorldLight();
     }
 
     @Inject(method = "upload", at = @At("HEAD"))
     private static void lhlux$patchWorldLightTexels(Minecraft mc, CallbackInfo ci) {
+        DhAtmosphere.sawWorldLightUpload();
         if (texels == null || texels.length < 24) {
             return;
         }

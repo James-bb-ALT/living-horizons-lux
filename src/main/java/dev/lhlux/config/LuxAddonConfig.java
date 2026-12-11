@@ -81,6 +81,8 @@ public final class LuxAddonConfig {
     public float frameGenMaxCameraSnapDegrees = 10.0f;
     public float frameGenMaxTeleportBlocks = 1.6f;
     public boolean dhDepthCompat = true;
+    public boolean dhAtmosphere = true;
+    public boolean dhAtmosphereDepth = true;
     public boolean showF3Debug = true;
 
     public static LuxAddonConfig get() {
@@ -251,6 +253,8 @@ public final class LuxAddonConfig {
         this.frameGenMaxCameraSnapDegrees = other.frameGenMaxCameraSnapDegrees;
         this.frameGenMaxTeleportBlocks = other.frameGenMaxTeleportBlocks;
         this.dhDepthCompat = other.dhDepthCompat;
+        this.dhAtmosphere = other.dhAtmosphere;
+        this.dhAtmosphereDepth = other.dhAtmosphereDepth;
         this.showF3Debug = other.showF3Debug;
     }
 

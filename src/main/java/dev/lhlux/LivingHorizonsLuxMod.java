@@ -6,6 +6,7 @@ import dev.lhlux.coloredlight.ColoredLightEngine;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.coloredlight.SpriteColorExtractor;
 import dev.lhlux.config.LuxAddonConfig;
+import dev.lhlux.compat.DhAtmosphere;
 import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.gui.LuxAddonConfigScreen;
 import dev.lhlux.gui.LuxDebugHud;
@@ -74,6 +75,7 @@ public final class LivingHorizonsLuxMod {
     }
 
     private void onClientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(DhAtmosphere::register);
         LOGGER.info("Living Horizons: Lux initialized (client-side addon)");
     }
 
@@ -88,7 +90,11 @@ public final class LivingHorizonsLuxMod {
     }
 
     private void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((ResourceManagerReloadListener) rm -> SpriteColorExtractor.clearCache());
+        event.registerReloadListener((ResourceManagerReloadListener) rm -> {
+            SpriteColorExtractor.clearCache();
+            if (RenderSystem.isOnRenderThread()) DhAtmosphere.reset();
+            else RenderSystem.recordRenderCall(DhAtmosphere::reset);
+        });
     }
 
     private void onClientTick(TickEvent.ClientTickEvent event) {
@@ -156,6 +162,7 @@ public final class LivingHorizonsLuxMod {
             RenderSystem.recordRenderCall(LivingHorizonsLuxMod::releaseRenderResources);
             return;
         }
+        DhAtmosphere.reset();
         CascadedShadowEngine.get().releaseResources();
         ColoredLightEngine.get().reset();
         GpuDynamicColoredLightPass.get().releaseResources();
