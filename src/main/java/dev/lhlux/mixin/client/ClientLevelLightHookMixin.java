@@ -28,7 +28,7 @@ public abstract class ClientLevelLightHookMixin {
     private void lhlux$onChunkUnloaded(LevelChunk chunk, CallbackInfo ci) {
         if (chunk != null) {
             ClientLevel self = (ClientLevel) (Object) this;
-            ColoredLightEngine.get().onChunkUnloaded(chunk.getPos().x, chunk.getPos().z, self);
+            ColoredLightEngine.get().onChunkUnloaded(chunk, self);
         }
     }
 

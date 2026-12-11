@@ -76,6 +76,8 @@
   "option.livinghorizons_lux.frameGenMode": "Frame Generation",
   "option.livinghorizons_lux.frameGenTargetFps": "Adaptive Target FPS",
   "option.livinghorizons_lux.frameGenMaxCameraSnapDegrees": "Camera Snap Guard",
+  "option.livinghorizons_lux.dhAtmosphere": "DH Atmosphere",
+  "option.livinghorizons_lux.dhAtmosphereDepth": "DH Atmosphere Depth",
   "option.livinghorizons_lux.dhDepthCompat": "Distant Horizons Compat",
   "option.livinghorizons_lux.showF3Debug": "Show F3 Debug Info"
 }

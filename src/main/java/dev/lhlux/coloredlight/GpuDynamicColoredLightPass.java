@@ -47,9 +47,10 @@ public final class GpuDynamicColoredLightPass {
 
     private static final GpuDynamicColoredLightPass INSTANCE = new GpuDynamicColoredLightPass();
 
+    private final ProjectedLightRegion region = new ProjectedLightRegion();
     private final PostProcessSwapChain swapChain = new PostProcessSwapChain();
     private final LuxShaderProgram fragmentShader = new LuxShaderProgram(
-            "colored_lights_gpu", "shaders/core/fullscreen_quad.vsh", "shaders/core/colored_lights_gpu.fsh"
+            "colored_lights_gpu", "shaders/core/colored_lights_region.vsh", "shaders/core/colored_lights_gpu.fsh"
     );
     private final LuxComputeShader computeShader = new LuxComputeShader(
             "colored_lights_compute", "shaders/core/colored_lights_compute.csh"
@@ -68,6 +69,7 @@ public final class GpuDynamicColoredLightPass {
     private boolean usingComputePath;
     private boolean loggedComputeFailure;
     private boolean loggedFirstActivePass;
+    private boolean loggedFragmentFailure;
 
     private GpuDynamicColoredLightPass() {
     }
@@ -98,6 +100,9 @@ public final class GpuDynamicColoredLightPass {
         if (!cfg.coloredLightEnabled
                 || !cfg.gpuDynamicColoredLights
                 || mc.level == null
+                // Fabulous graphics uses a separate transparency composite; we only know
+                // how to reconstruct depth for the regular world framebuffer.
+                || Minecraft.useShaderTransparency()
                 || !ModCompat.isLivingHorizonsActive()
                 || ModCompat.isExternalShaderPackActive()) {
             activeCount = 0;
@@ -107,13 +112,13 @@ public final class GpuDynamicColoredLightPass {
 
         RenderTarget main = mc.getMainRenderTarget();
         FrameMatrixCache frame = FrameMatrixCache.get();
-        if (main == null || main.width < 16 || main.height < 16 || !frame.isValid()) {
+        if (main == null || main.width < 16 || main.height < 16 || main.getDepthTextureId() <= 0 || !frame.isValid()) {
             activeCount = 0;
             usingComputePath = false;
             return;
         }
 
-        boolean tryCompute = cfg.gpuComputeLightingEnabled && computeShader.ensureCompiled();
+        boolean tryCompute = cfg.gpuComputeLightingEnabled && !loggedComputeFailure && computeShader.ensureCompiled();
         currentGatherCap = tryCompute ? MAX_COMPUTE_LIGHTS : MAX_GL33_LIGHTS;
         double range = tryCompute ? COMPUTE_GATHER_RANGE : GL33_GATHER_RANGE;
 
@@ -125,6 +130,11 @@ public final class GpuDynamicColoredLightPass {
 
         int w = main.width;
         int h = main.height;
+        region.project(frame.viewProjection(), posRadius, activeCount, w, h);
+        if (region.isEmpty()) {
+            usingComputePath = tryCompute;
+            return;
+        }
         if (!loggedFirstActivePass) {
             loggedFirstActivePass = true;
             LivingHorizonsLuxMod.LOGGER.info(
@@ -138,17 +148,24 @@ public final class GpuDynamicColoredLightPass {
         }
 
         usingComputePath = false;
-        applyFragmentFallback(main, frame, cfg, w, h);
+        if (tryCompute && activeCount > MAX_GL33_LIGHTS) {
+            // Re-gather with the fallback cap to preserve nearest-light selection.
+            currentGatherCap = MAX_GL33_LIGHTS;
+            gatherLights(mc, cfg, frame.cameraPos(), partialTick, GL33_GATHER_RANGE * GL33_GATHER_RANGE);
+            region.project(frame.viewProjection(), posRadius, activeCount, w, h);
+        }
+        if (!region.isEmpty()) {
+            applyFragmentFallback(main, frame, cfg, w, h);
+        }
     }
 
     private boolean applyComputePass(RenderTarget main, FrameMatrixCache frame, LuxAddonConfig cfg, int w, int h) {
-        ensureSsboAllocated();
-        if (ssboId == 0) {
-            return false;
-        }
-
         try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
-            TextureTarget outTarget = swapChain.getOrCreate("dl_compute_out", w, h, false, GL11.GL_NEAREST);
+            ensureSsboAllocated();
+            if (ssboId == 0) {
+                return false;
+            }
+            TextureTarget outTarget = swapChain.getOrCreate("dl_out", w, h, false, GL11.GL_NEAREST);
 
             ssboPosUpload.clear();
             ssboPosUpload.put(posRadius, 0, activeCount * 4);
@@ -169,13 +186,15 @@ public final class GpuDynamicColoredLightPass {
             computeShader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
             computeShader.setMat4("InvViewProj", frame.inverseViewProjection());
             computeShader.setInt2("ImageSize", w, h);
+            computeShader.setInt2("RegionOffset", region.minX(), region.minY());
+            computeShader.setInt2("RegionSize", region.width(), region.height());
             computeShader.setInt("LightCount", activeCount);
             computeShader.setFloat("GlobalIntensity", cfg.coloredLightIntensity);
             computeShader.setFloat("Saturation", cfg.coloredLightSaturation);
             computeShader.setFloat("DaylightFactor", frame.daylightFactor());
             computeShader.setFloat("DaytimeBoost", cfg.coloredLightDaytimeBoost);
 
-            computeShader.dispatch((w + 15) / 16, (h + 15) / 16, 1);
+            computeShader.dispatch((region.width() + 15) / 16, (region.height() + 15) / 16, 1);
             GL42.glMemoryBarrier(GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
                     | GL42.GL_TEXTURE_FETCH_BARRIER_BIT
                     | GL42.GL_FRAMEBUFFER_BARRIER_BIT);
@@ -184,7 +203,7 @@ public final class GpuDynamicColoredLightPass {
             GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 0, 0);
             GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
 
-            PostProcessSwapChain.blitColor(outTarget.frameBufferId, w, h, main.frameBufferId, w, h, false);
+            blitRegion(outTarget.frameBufferId, main.frameBufferId);
             return true;
         } catch (Throwable t) {
             if (!loggedComputeFailure) {
@@ -201,10 +220,10 @@ public final class GpuDynamicColoredLightPass {
         }
         int uploadCount = Math.min(activeCount, MAX_GL33_LIGHTS);
         try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
-            TextureTarget sceneCopy = swapChain.getOrCreate("dl_scene_copy", w, h, false, GL11.GL_LINEAR);
-            PostProcessSwapChain.blitColor(main.frameBufferId, w, h, sceneCopy.frameBufferId, w, h, false);
-
-            main.bindWrite(true);
+            // Main color and depth are both sampled. Draw into a color-only target
+            // first to avoid reading attachments of the postprocess draw framebuffer.
+            TextureTarget outTarget = swapChain.getOrCreate("dl_out", w, h, false, GL11.GL_NEAREST);
+            outTarget.bindWrite(true);
             GlStateManager._colorMask(true, true, true, true);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
@@ -212,9 +231,11 @@ public final class GpuDynamicColoredLightPass {
             RenderSystem.disableCull();
 
             fragmentShader.bind();
-            fragmentShader.bindTexture("SceneSampler", 0, sceneCopy.getColorTextureId());
+            fragmentShader.bindTexture("SceneSampler", 0, main.getColorTextureId());
             fragmentShader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
             fragmentShader.setMat4("InvViewProj", frame.inverseViewProjection());
+            fragmentShader.setVec2("RegionUvMin", region.minX() / (float) w, region.minY() / (float) h);
+            fragmentShader.setVec2("RegionUvMax", region.maxX() / (float) w, region.maxY() / (float) h);
             fragmentShader.setInt("LightCount", uploadCount);
             fragmentShader.setVec4Array("LightPosRadius", posRadius, uploadCount);
             fragmentShader.setVec4Array("LightColorIntensity", colorIntensity, uploadCount);
@@ -223,8 +244,20 @@ public final class GpuDynamicColoredLightPass {
             fragmentShader.setFloat("DaylightFactor", frame.daylightFactor());
             fragmentShader.setFloat("DaytimeBoost", cfg.coloredLightDaytimeBoost);
             PostProcessSwapChain.drawFullscreenQuad();
-        } catch (Throwable ignored) {
+            blitRegion(outTarget.frameBufferId, main.frameBufferId);
+        } catch (RuntimeException e) {
+            if (!loggedFragmentFailure) {
+                loggedFragmentFailure = true;
+                LivingHorizonsLuxMod.LOGGER.warn("Fragment colored light pass failed", e);
+            }
         }
+    }
+
+    private void blitRegion(int srcFbo, int dstFbo) {
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, srcFbo);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, dstFbo);
+        int x0 = region.minX(), y0 = region.minY(), x1 = region.maxX(), y1 = region.maxY();
+        GL30.glBlitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
     }
 
     private void ensureSsboAllocated() {
@@ -310,19 +343,8 @@ public final class GpuDynamicColoredLightPass {
             }
         }
 
-        // 3. Nearby placed colored emitters for instant smooth per-pixel radius pools & 0ms updates
-        ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
-            int level = Rgb4Color.maxComponent(rgb4);
-            if (level <= 0) {
-                return;
-            }
-            float r = Rgb4Color.red(rgb4) / (float) level;
-            float g = Rgb4Color.green(rgb4) / (float) level;
-            float b = Rgb4Color.blue(rgb4) / (float) level;
-            float radius = (3.0f + level * 0.65f) * radiusScale;
-            float intensity = (level / 15.0f) * 0.85f;
-            insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
-        });
+        // Placed emitters are already represented by propagated light baked into the
+        // chunk mesh. Re-lighting them here doubled the work and drew light through walls.
     }
 
     private void addPlayerHeldLights(Player player, Vector3f cam, float partialTick, float radiusScale, boolean isLocal) {

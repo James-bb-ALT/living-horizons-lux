@@ -47,7 +47,7 @@ public final class LuxDebugHud {
         }
         if (cfg.frameGenMode.isEnabled()) {
             int fgFps = FrameGenSystem.get().reportedGeneratedFps();
-            sb.append(" FG:").append(cfg.frameGenMode.name());
+            sb.append(" FG:").append(FrameGenSystem.get().isGuardedByDh() ? "DH-Guard" : cfg.frameGenMode.name());
             if (fgFps > 0) {
                 sb.append("(").append(fgFps).append("fps)");
             }

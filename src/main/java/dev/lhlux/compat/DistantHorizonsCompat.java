@@ -1,86 +1,49 @@
 package dev.lhlux.compat;
 
-import dev.lhlux.LivingHorizonsLuxMod;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * Optional reflective bridge to Distant Horizons (2.x / 3.3.3+) so we never hard-require DH at compile or runtime.
- */
+/** Optional bridge. Resolve API members once, but read delayed config and the current render mode live. */
 public final class DistantHorizonsCompat {
-    private static volatile boolean probed;
-    private static boolean apiAvailable;
-    private static Object dhGraphicsConfig;
-    private static Method worldRenderEnabledMethod;
+    private static final Access ACCESS = resolve();
 
-    private DistantHorizonsCompat() {
-    }
-
-    private static void probe() {
-        if (probed) {
-            return;
-        }
-        synchronized (DistantHorizonsCompat.class) {
-            if (probed) {
-                return;
-            }
-            // Check DH public DhApi first
-            try {
-                Class<?> dhApiClass = Class.forName("com.seibel.distanthorizons.api.DhApi");
-                Field delayedField = dhApiClass.getField("Delayed");
-                Object delayed = delayedField.get(null);
-                if (delayed != null) {
-                    try {
-                        Field configsField = delayed.getClass().getField("configs");
-                        Object configs = configsField.get(delayed);
-                        if (configs != null) {
-                            Method graphicsMethod = configs.getClass().getMethod("graphics");
-                            Object graphics = graphicsMethod.invoke(configs);
-                            if (graphics != null) {
-                                worldRenderEnabledMethod = graphics.getClass().getMethod("renderingEnabled");
-                                dhGraphicsConfig = graphics;
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-                apiAvailable = true;
-            } catch (Throwable t) {
-                // Fallback: DH 3.3.3 internal ClientApi presence check
-                try {
-                    Class.forName("com.seibel.distanthorizons.core.api.internal.ClientApi", false, DistantHorizonsCompat.class.getClassLoader());
-                    apiAvailable = true;
-                } catch (Throwable t2) {
-                    LivingHorizonsLuxMod.LOGGER.debug("Distant Horizons API not present: {}", t.getMessage());
-                }
-            }
-            probed = true;
-        }
-    }
+    private DistantHorizonsCompat() {}
 
     public static boolean isDistantHorizonsApiAvailable() {
-        probe();
-        return apiAvailable;
+        return ACCESS != null;
     }
 
     public static boolean isDistantHorizonsRenderingActive() {
-        if (!ModCompat.isDistantHorizonsLoaded()) {
-            return false;
-        }
-        probe();
-        if (dhGraphicsConfig != null && worldRenderEnabledMethod != null) {
-            try {
-                Object res = worldRenderEnabledMethod.invoke(dhGraphicsConfig);
-                if (res != null) {
-                    Method getValue = res.getClass().getMethod("getValue");
-                    Object val = getValue.invoke(res);
-                    if (val instanceof Boolean b) {
-                        return b;
-                    }
-                }
-            } catch (Throwable ignored) {
+        if (!ModCompat.isDistantHorizonsLoaded()) return false;
+        if (ACCESS == null) return true;
+        try {
+            Object config = ACCESS.configs().get(null);
+            if (config != null) {
+                Object graphics = ACCESS.graphics().invoke(config);
+                Object enabled = ACCESS.renderingEnabled().invoke(graphics);
+                Object value = ACCESS.getValue().invoke(enabled);
+                if (value instanceof Boolean b) return b;
             }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Fail closed for features which would otherwise discard or mis-size DH's buffers.
         }
         return true;
     }
+
+    private static Access resolve() {
+        try {
+            ClassLoader loader = DistantHorizonsCompat.class.getClassLoader();
+            String base = "com.seibel.distanthorizons.api.";
+            Class<?> delayed = Class.forName(base + "DhApi$Delayed", false, loader);
+            Class<?> config = Class.forName(base + "interfaces.config.IDhApiConfig", false, loader);
+            Class<?> graphics = Class.forName(base + "interfaces.config.client.IDhApiGraphicsConfig", false, loader);
+            Class<?> value = Class.forName(base + "interfaces.config.IDhApiConfigValue", false, loader);
+            return new Access(delayed.getField("configs"), config.getMethod("graphics"),
+                    graphics.getMethod("renderingEnabled"), value.getMethod("getValue"));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private record Access(Field configs, Method graphics, Method renderingEnabled, Method getValue) {}
 }

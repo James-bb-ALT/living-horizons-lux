@@ -40,6 +40,8 @@ public final class LuxAddonConfig {
 
     // Colored Lighting (Per-Block RGB & GPU Deferred Dynamic Lights)
     public boolean coloredLightEnabled = true;
+    // Only affects static terrain colors. External packs always own the deferred framebuffer.
+    public boolean shaderPackStaticColoredLight = false;
     public boolean gpuDynamicColoredLights = true;
     public boolean gpuComputeLightingEnabled = true;
     public boolean handheldColoredLight = true;
@@ -81,6 +83,8 @@ public final class LuxAddonConfig {
     public float frameGenMaxCameraSnapDegrees = 10.0f;
     public float frameGenMaxTeleportBlocks = 1.6f;
     public boolean dhDepthCompat = true;
+    public boolean dhAtmosphere = true;
+    public boolean dhAtmosphereDepth = true;
     public boolean showF3Debug = true;
 
     public static LuxAddonConfig get() {
@@ -213,6 +217,7 @@ public final class LuxAddonConfig {
         this.suppressLivingHorizonsVoxelShadows = other.suppressLivingHorizonsVoxelShadows;
 
         this.coloredLightEnabled = other.coloredLightEnabled;
+        this.shaderPackStaticColoredLight = other.shaderPackStaticColoredLight;
         this.gpuDynamicColoredLights = other.gpuDynamicColoredLights;
         this.gpuComputeLightingEnabled = other.gpuComputeLightingEnabled;
         this.handheldColoredLight = other.handheldColoredLight;
@@ -251,6 +256,8 @@ public final class LuxAddonConfig {
         this.frameGenMaxCameraSnapDegrees = other.frameGenMaxCameraSnapDegrees;
         this.frameGenMaxTeleportBlocks = other.frameGenMaxTeleportBlocks;
         this.dhDepthCompat = other.dhDepthCompat;
+        this.dhAtmosphere = other.dhAtmosphere;
+        this.dhAtmosphereDepth = other.dhAtmosphereDepth;
         this.showF3Debug = other.showF3Debug;
     }
 
