@@ -54,9 +54,6 @@ public abstract class GameRendererLuxMixin {
         lhlux$postWorldDoneThisFrame = true;
 
         Minecraft mc = Minecraft.getInstance();
-        if (FrameGenSystem.get().isCurrentFrameSynthetic()) {
-            return;
-        }
         try {
             GpuWaterCausticsPass.get().apply(mc);
             GpuDynamicColoredLightPass.get().apply(mc, partialTick);
@@ -64,7 +61,7 @@ public abstract class GameRendererLuxMixin {
             if (SpatialResolutionScaler.get().isWorldPassActive()) {
                 SpatialResolutionScaler.get().finishWorldRender(mc);
             }
-            FrameGenSystem.get().captureRealWorldFrame(mc);
+            FrameGenSystem.get().captureWorldColor(mc);
         } finally {
             if (SpatialResolutionScaler.get().isWorldPassActive()) {
                 SpatialResolutionScaler.get().restoreNativeTarget(mc);

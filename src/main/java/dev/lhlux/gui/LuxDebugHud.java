@@ -46,11 +46,10 @@ public final class LuxDebugHud {
             }
         }
         if (cfg.frameGenMode.isEnabled()) {
-            int fgFps = FrameGenSystem.get().reportedGeneratedFps();
-            sb.append(" FG:").append(cfg.frameGenMode.name());
-            if (fgFps > 0) {
-                sb.append("(").append(fgFps).append("fps)");
-            }
+            FrameGenSystem fg = FrameGenSystem.get();
+            sb.append(" FG:").append(cfg.frameGenMode.name()).append(" [").append(fg.status())
+                    .append("; ").append(fg.reportedRealFps()).append(" real + ")
+                    .append(fg.reportedGeneratedFps()).append(" generated/s]");
         }
         if (ModCompat.isDistantHorizonsLoaded()) {
             sb.append(" DH:").append(DistantHorizonsCompat.isDistantHorizonsRenderingActive() ? "Compat" : "Idle");

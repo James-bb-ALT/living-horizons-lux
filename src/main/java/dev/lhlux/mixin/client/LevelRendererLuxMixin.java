@@ -20,8 +20,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Captures exact unjittered world-render camera/projection matrices, skips world rendering cleanly on FrameGen
- * synthetic frames, prepares CSM shadows, starts LSR / TAAU (applying sub-pixel Halton jitter to world render),
+ * Captures exact unjittered world-render camera/projection matrices and prepares CSM shadows, starts LSR / TAAU (applying sub-pixel Halton jitter to world render),
  * and finishes upscaling cleanly before Living Horizons post-processing.
  */
 @Mixin(value = LevelRenderer.class, priority = 500)
@@ -33,8 +32,7 @@ public abstract class LevelRendererLuxMixin {
 
     @Inject(
             method = "renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V",
-            at = @At("HEAD"),
-            cancellable = true
+            at = @At("HEAD")
     )
     private void lhlux$beginWorldRender(
             PoseStack poseStack,
@@ -51,11 +49,6 @@ public abstract class LevelRendererLuxMixin {
         Minecraft mc = Minecraft.getInstance();
         Matrix4f viewMatrix = new Matrix4f(poseStack.last().pose());
         FrameMatrixCache.get().beginFrame(mc, camera, partialTick, projectionMatrix, viewMatrix);
-
-        if (FrameGenSystem.get().beginWorldFrame(mc)) {
-            ci.cancel();
-            return;
-        }
 
         CascadedShadowEngine.get().prepareShadows(mc, camera, partialTick);
         if (SpatialResolutionScaler.get().beginWorldRender(mc)) {
@@ -87,9 +80,11 @@ public abstract class LevelRendererLuxMixin {
             projectionMatrix.set(lhlux$savedProjection);
             RenderSystem.setProjectionMatrix(lhlux$savedProjection, RenderSystem.getVertexSorting());
         }
-        if (!FrameGenSystem.get().isCurrentFrameSynthetic() && SpatialResolutionScaler.get().isWorldPassActive()) {
+        if (SpatialResolutionScaler.get().isWorldPassActive()) {
             SpatialResolutionScaler.get().finishWorldRender(Minecraft.getInstance());
         }
+        // GameRenderer clears world depth before drawing the held item. Snapshot it here.
+        FrameGenSystem.get().captureWorldDepth(Minecraft.getInstance());
     }
 
     @ModifyVariable(
