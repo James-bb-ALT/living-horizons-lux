@@ -193,7 +193,7 @@ public final class LuxAddonConfig {
                 upscalerMode = UpscalerMode.TEMPORAL_TAAU;
                 lsrScale = 0.75f;
                 lsrSharpness = 0.65f;
-                frameGenMode = FrameGenMode.TFR_2X;
+                frameGenMode = FrameGenMode.OFF;
                 frameGenTargetFps = 120;
             }
         }

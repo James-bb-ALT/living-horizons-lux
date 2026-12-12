@@ -1,31 +1,38 @@
 package dev.lhlux.framegen;
 
-/**
- * Supported frame generation / temporal reprojection modes.
- */
+/** Legacy enum values are retained to read existing configs and migrate them to OFF. */
 public enum FrameGenMode {
     OFF("Off"),
-    TFR_2X("TFR 2x (Reprojection)"),
-    TFR_3X("TFR 3x (Reprojection)"),
-    TFR_ADAPTIVE("TFR Adaptive"),
-    INTERPOLATED_2X("Interpolated 2x");
+    OPTICAL_FLOW_2X("Optical flow 2x (experimental)"),
+    DEPTH_CAMERA_2X("Depth + camera motion 2x (experimental)"),
+    TFR_2X("Off (legacy mode)"),
+    TFR_3X("Off (legacy mode)"),
+    TFR_ADAPTIVE("Off (legacy mode)"),
+    INTERPOLATED_2X("Off (legacy mode)");
 
     private final String label;
 
-    FrameGenMode(String label) {
-        this.label = label;
+    FrameGenMode(String label) { this.label = label; }
+
+    public String translationKey() {
+        return switch (this) {
+            case OPTICAL_FLOW_2X -> "optical";
+            case DEPTH_CAMERA_2X -> "depth";
+            default -> "off";
+        };
     }
 
-    public String label() {
-        return label;
-    }
+    public String label() { return label; }
 
     public boolean isEnabled() {
-        return this != OFF;
+        return this == OPTICAL_FLOW_2X || this == DEPTH_CAMERA_2X;
     }
 
     public FrameGenMode next() {
-        FrameGenMode[] values = values();
-        return values[(ordinal() + 1) % values.length];
+        return switch (this) {
+            case OPTICAL_FLOW_2X -> DEPTH_CAMERA_2X;
+            case DEPTH_CAMERA_2X -> OFF;
+            default -> OPTICAL_FLOW_2X;
+        };
     }
 }

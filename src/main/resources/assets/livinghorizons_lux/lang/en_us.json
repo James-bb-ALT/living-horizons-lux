@@ -1,4 +1,7 @@
 {
+  "framegen.livinghorizons_lux.off": "Off",
+  "framegen.livinghorizons_lux.optical": "Optical flow 2x",
+  "framegen.livinghorizons_lux.depth": "Depth + camera 2x",
   "key.categories.livinghorizons_lux": "Living Horizons: Lux",
   "key.livinghorizons_lux.open_config": "Open Lux Settings",
 
@@ -25,7 +28,7 @@
   "preset.livinghorizons_lux.vanilla_plus": "Vanilla Plus (Light Bloom & Colored Light)",
   "preset.livinghorizons_lux.balanced": "Balanced (Recommended — Stable Features)",
   "preset.livinghorizons_lux.cinematic": "Cinematic (Enables Experimental CSM & Rim)",
-  "preset.livinghorizons_lux.low_end_framegen": "Low-End + FrameGen (Enables Experimental FG)",
+  "preset.livinghorizons_lux.low_end_framegen": "Low-End (FrameGen Off)",
 
   "screen.livinghorizons_lux.save": "Save & Apply",
   "screen.livinghorizons_lux.reset": "Reset Defaults",

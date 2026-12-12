@@ -8,6 +8,7 @@
   "client": [
     "client.MinecraftRenderTargetAccessor",
     "client.GameRendererLuxMixin",
+    "client.WindowFrameGenMixin",
     "client.LevelRendererLuxMixin",
     "client.ClientLevelLightHookMixin",
     "client.VanillaColorLightMixin",

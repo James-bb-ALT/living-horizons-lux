@@ -2,7 +2,6 @@ package dev.lhlux.mixin.lh;
 
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
-import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.shadows.CascadedShadowEngine;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,7 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Cooperates with Living Horizons' WorldLight (1.12.0 & 1.14.2):
- * 1) Skips WorldLight.apply on FrameGen synthetic frames (already reprojected).
  * 2) Zeroes voxel sun-shadow strength (handling both texel 23 on LH 1.12.0 and texel 24 on LH 1.14.2).
  * 3) Exposes toggles for water caustics (texel 9 alpha), sun glitter dots (texel 20 a/g),
  *    moon glitter (texel 23 green on LH 1.14.2), and Wavify 3D wave compatibility.
@@ -24,13 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class LivingHorizonsWorldLightMixin {
     @Shadow
     private static int[] texels;
-
-    @Inject(method = "apply", at = @At("HEAD"), cancellable = true)
-    private static void lhlux$skipOnSyntheticFrame(Minecraft mc, float partialTick, CallbackInfo ci) {
-        if (FrameGenSystem.get().isCurrentFrameSynthetic()) {
-            ci.cancel();
-        }
-    }
 
     @Inject(method = "upload", at = @At("HEAD"))
     private static void lhlux$patchWorldLightTexels(Minecraft mc, CallbackInfo ci) {
