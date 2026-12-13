@@ -5,7 +5,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 
 import java.nio.FloatBuffer;
@@ -65,16 +68,41 @@ final class CausticWaterMask {
             hasWater |= surface != SunlitWater.NO_SURFACE;
         }
         if (!hasWater) return;
+        data.position(0);
         GlStateManager._activeTexture(GL13.GL_TEXTURE2);
-        if (texture == 0) {
-            texture = GlStateManager._genTexture();
-            GlStateManager._bindTexture(texture);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
-            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RG32F, SIZE, SIZE, 0, GL30.GL_RG, GL11.GL_FLOAT, data);
-        } else {
-            GlStateManager._bindTexture(texture);
-            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GL30.GL_RG, GL11.GL_FLOAT, data);
+        int prevPbo = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+        int prevAlign = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
+        int prevRowLen = GL11.glGetInteger(GL12.GL_UNPACK_ROW_LENGTH);
+        int prevSkipPix = GL11.glGetInteger(GL12.GL_UNPACK_SKIP_PIXELS);
+        int prevSkipRows = GL11.glGetInteger(GL12.GL_UNPACK_SKIP_ROWS);
+        try {
+            if (prevPbo != 0) {
+                GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+            }
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
+            GL11.glPixelStorei(GL12.GL_UNPACK_ROW_LENGTH, 0);
+            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_PIXELS, 0);
+            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_ROWS, 0);
+            if (texture == 0) {
+                texture = GlStateManager._genTexture();
+                GlStateManager._bindTexture(texture);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RG32F, SIZE, SIZE, 0, GL30.GL_RG, GL11.GL_FLOAT, data);
+            } else {
+                GlStateManager._bindTexture(texture);
+                GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GL30.GL_RG, GL11.GL_FLOAT, data);
+            }
+        } finally {
+            GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, prevAlign);
+            GL11.glPixelStorei(GL12.GL_UNPACK_ROW_LENGTH, prevRowLen);
+            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_PIXELS, prevSkipPix);
+            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_ROWS, prevSkipRows);
+            if (prevPbo != 0) {
+                GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, prevPbo);
+            }
         }
     }
 
