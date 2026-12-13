@@ -12,6 +12,10 @@ public final class DistantHorizonsCompat {
     private static boolean apiAvailable;
     private static Object dhGraphicsConfig;
     private static Method worldRenderEnabledMethod;
+    private static Object dhRenderProxy;
+    private static Method dhGetDepthTexGlIdMethod;
+    private static Method dhNearClipMethod;
+    private static Method dhFarClipMethod;
 
     private DistantHorizonsCompat() {
     }
@@ -41,6 +45,20 @@ public final class DistantHorizonsCompat {
                                 dhGraphicsConfig = graphics;
                             }
                         }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Field renderProxyField = delayed.getClass().getField("renderProxy");
+                        dhRenderProxy = renderProxyField.get(delayed);
+                        if (dhRenderProxy != null) {
+                            dhGetDepthTexGlIdMethod = dhRenderProxy.getClass().getMethod("getDhDepthTextureGlId");
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Class<?> renderUtilCls = Class.forName("com.seibel.distanthorizons.core.util.RenderUtil");
+                        dhNearClipMethod = renderUtilCls.getMethod("getNearClipPlaneInBlocks");
+                        dhFarClipMethod = renderUtilCls.getMethod("getFarClipPlaneDistanceInBlocks");
                     } catch (Throwable ignored) {
                     }
                 }
@@ -81,6 +99,64 @@ public final class DistantHorizonsCompat {
             } catch (Throwable ignored) {
             }
         }
+        return true;
+    }
+
+    public static int getDhDepthTextureId() {
+        if (!isDistantHorizonsRenderingActive()) {
+            return 0;
+        }
+        if (dhRenderProxy != null && dhGetDepthTexGlIdMethod != null) {
+            try {
+                Object result = dhGetDepthTexGlIdMethod.invoke(dhRenderProxy);
+                if (result != null) {
+                    Field successField = result.getClass().getField("success");
+                    Field payloadField = result.getClass().getField("payload");
+                    if (Boolean.TRUE.equals(successField.get(result)) && payloadField.get(result) instanceof Integer id && id > 0) {
+                        return id;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
+    }
+
+    public static boolean buildDhViewProj(
+            org.joml.Matrix4f baseProjection,
+            org.joml.Matrix4f viewRotation,
+            org.joml.Matrix4f outViewProj
+    ) {
+        if (baseProjection == null || viewRotation == null || outViewProj == null) {
+            return false;
+        }
+        float near = 12.0f;
+        float far = 16384.0f;
+        try {
+            if (dhNearClipMethod != null && dhNearClipMethod.invoke(null) instanceof Float f && f > 0.05f) {
+                near = f;
+            }
+            if (dhFarClipMethod != null && dhFarClipMethod.invoke(null) instanceof Float f && f > near + 16.0f) {
+                far = f;
+            }
+        } catch (Throwable ignored) {
+        }
+        org.joml.Matrix4f dhProj = new org.joml.Matrix4f(baseProjection);
+        dhProj.m22((far + near) / (near - far));
+        dhProj.m32((2.0f * far * near) / (near - far));
+        outViewProj.set(dhProj).mul(viewRotation);
+        return true;
+    }
+
+    public static boolean buildDhInverseViewProj(
+            org.joml.Matrix4f baseProjection,
+            org.joml.Matrix4f viewRotation,
+            org.joml.Matrix4f outInvViewProj
+    ) {
+        if (!buildDhViewProj(baseProjection, viewRotation, outInvViewProj)) {
+            return false;
+        }
+        outInvViewProj.invert();
         return true;
     }
 }

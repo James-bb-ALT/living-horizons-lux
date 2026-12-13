@@ -34,7 +34,11 @@ public final class LuxAddonConfig {
     public int farCascadeUpdateInterval = 4;
     public int pcfFilterMode = 1; // 0 = 1-tap hard, 1 = 2x2 Gather PCF, 2 = 4-tap Soft PCF
     public float shadowStrength = 0.72f;
+    public float shadowBias = 1.0f;
+    public float shadowNormalBias = 0.06f;
+    public float shadowSoftness = 1.15f;
     public boolean entityShadowsEnabled = true;
+    public boolean playerSelfShadowEnabled = true;
     public int maxEntityShadowCasters = 16;
     public boolean suppressLivingHorizonsVoxelShadows = true;
 
@@ -51,6 +55,7 @@ public final class LuxAddonConfig {
     public boolean stainedGlassFiltering = true;
     public boolean autoModdedEmitterColors = true;
     public int coloredLightUpdatesPerTick = 64;
+    public int coloredLightRefreshInterval = 1;
     public boolean balanceLivingHorizonsWarmth = true;
 
     // Water & Waves Compatibility (Living Horizons + Wavify + GPU Caustics)
@@ -70,6 +75,55 @@ public final class LuxAddonConfig {
     public boolean rimLightingEnabled = false;
     public float rimLightingStrength = 0.20f;
     public boolean rgssAntialiasingEnabled = false;
+
+    // Color Grading (GPU)
+    public boolean colorGradingEnabled = true;
+    public float gradeExposure = 1.0f;
+    public float gradeContrast = 1.04f;
+    public float gradeSaturation = 1.05f;
+    public float gradeVibrance = 0.12f;
+    public float gradeTemperature = 0.03f;
+    public float gradeTint = 0.0f;
+    public float gradeGamma = 1.0f;
+
+    // GPU Clouds (Cirrus Flat + Volumetric 3D + Blocky Voxel / Rounded + Stratified Decks)
+    public String cloudStyle = "hybrid";
+    public float cloudResolutionScale = 0.75f;
+    public boolean cloudVolumetricEnabled = true;
+    public int cloudQualitySteps = 16;
+    public float cloudDensity = 1.0f;
+    public int cloudLayers = 3;
+    public float cloudDepth = 1.2f;
+    public float cloudCoverage = 0.55f;
+    public float cloudSpeed = 1.0f;
+    public float cloudHeight = 196.0f;
+    public float cloudSunlightScattering = 1.0f;
+    public boolean cumulusEnabled = true;
+    public float cumulusDensity = 1.15f;
+    public boolean stratusEnabled = true;
+    public float stratusDensity = 0.85f;
+    public boolean cirrusEnabled = true;
+    public float cirrusDensity = 0.90f;
+
+    // Atmosphere: Biome Fog, AstroCraft Sky & VFX+ Particles
+    public boolean biomeFogEnabled = true;
+    public float biomeFogDensity = 0.75f;
+    public float biomeFogHeightFalloff = 1.0f;
+    public float biomeFogSunScattering = 0.85f;
+    public boolean astroSkyEnabled = true;
+    public float astroStarBrightness = 1.15f;
+    public float astroNebulaIntensity = 0.85f;
+    public boolean astroShootingStarsEnabled = true;
+    public boolean ambientParticlesEnabled = true;
+    public float ambientParticleDensity = 0.8f;
+
+    // OpenCL GPU Compute & Mod Integrations
+    public boolean openClComputeEnabled = true;
+    public boolean immersiveWindCompatEnabled = true;
+
+    public dev.lhlux.clouds.CloudStyle getCloudStyleEnum() {
+        return dev.lhlux.clouds.CloudStyle.fromId(cloudStyle);
+    }
 
     // Performance, LSR / TAAU Upscaling & FrameGen
     public boolean lsrEnabled = false;
@@ -208,7 +262,11 @@ public final class LuxAddonConfig {
         this.farCascadeUpdateInterval = other.farCascadeUpdateInterval;
         this.pcfFilterMode = other.pcfFilterMode;
         this.shadowStrength = other.shadowStrength;
+        this.shadowBias = other.shadowBias;
+        this.shadowNormalBias = other.shadowNormalBias;
+        this.shadowSoftness = other.shadowSoftness;
         this.entityShadowsEnabled = other.entityShadowsEnabled;
+        this.playerSelfShadowEnabled = other.playerSelfShadowEnabled;
         this.maxEntityShadowCasters = other.maxEntityShadowCasters;
         this.suppressLivingHorizonsVoxelShadows = other.suppressLivingHorizonsVoxelShadows;
 
@@ -224,6 +282,7 @@ public final class LuxAddonConfig {
         this.stainedGlassFiltering = other.stainedGlassFiltering;
         this.autoModdedEmitterColors = other.autoModdedEmitterColors;
         this.coloredLightUpdatesPerTick = other.coloredLightUpdatesPerTick;
+        this.coloredLightRefreshInterval = other.coloredLightRefreshInterval;
         this.balanceLivingHorizonsWarmth = other.balanceLivingHorizonsWarmth;
 
         this.waterSunGlitterEnabled = other.waterSunGlitterEnabled;
@@ -241,6 +300,47 @@ public final class LuxAddonConfig {
         this.rimLightingEnabled = other.rimLightingEnabled;
         this.rimLightingStrength = other.rimLightingStrength;
         this.rgssAntialiasingEnabled = other.rgssAntialiasingEnabled;
+
+        this.colorGradingEnabled = other.colorGradingEnabled;
+        this.gradeExposure = other.gradeExposure;
+        this.gradeContrast = other.gradeContrast;
+        this.gradeSaturation = other.gradeSaturation;
+        this.gradeVibrance = other.gradeVibrance;
+        this.gradeTemperature = other.gradeTemperature;
+        this.gradeTint = other.gradeTint;
+        this.gradeGamma = other.gradeGamma;
+
+        this.cloudStyle = other.cloudStyle;
+        this.cloudResolutionScale = other.cloudResolutionScale;
+        this.cloudVolumetricEnabled = other.cloudVolumetricEnabled;
+        this.cloudQualitySteps = other.cloudQualitySteps;
+        this.cloudDensity = other.cloudDensity;
+        this.cloudLayers = other.cloudLayers;
+        this.cloudDepth = other.cloudDepth;
+        this.cloudCoverage = other.cloudCoverage;
+        this.cloudSpeed = other.cloudSpeed;
+        this.cloudHeight = other.cloudHeight;
+        this.cloudSunlightScattering = other.cloudSunlightScattering;
+        this.cumulusEnabled = other.cumulusEnabled;
+        this.cumulusDensity = other.cumulusDensity;
+        this.stratusEnabled = other.stratusEnabled;
+        this.stratusDensity = other.stratusDensity;
+        this.cirrusEnabled = other.cirrusEnabled;
+        this.cirrusDensity = other.cirrusDensity;
+
+        this.biomeFogEnabled = other.biomeFogEnabled;
+        this.biomeFogDensity = other.biomeFogDensity;
+        this.biomeFogHeightFalloff = other.biomeFogHeightFalloff;
+        this.biomeFogSunScattering = other.biomeFogSunScattering;
+        this.astroSkyEnabled = other.astroSkyEnabled;
+        this.astroStarBrightness = other.astroStarBrightness;
+        this.astroNebulaIntensity = other.astroNebulaIntensity;
+        this.astroShootingStarsEnabled = other.astroShootingStarsEnabled;
+        this.ambientParticlesEnabled = other.ambientParticlesEnabled;
+        this.ambientParticleDensity = other.ambientParticleDensity;
+
+        this.openClComputeEnabled = other.openClComputeEnabled;
+        this.immersiveWindCompatEnabled = other.immersiveWindCompatEnabled;
 
         this.lsrEnabled = other.lsrEnabled;
         this.upscalerMode = other.upscalerMode;
@@ -261,6 +361,9 @@ public final class LuxAddonConfig {
         farCascadeUpdateInterval = clampInt(farCascadeUpdateInterval, 1, 16);
         pcfFilterMode = clampInt(pcfFilterMode, 0, 2);
         shadowStrength = clampFloat(shadowStrength, 0.0f, 1.0f);
+        shadowBias = clampFloat(shadowBias, 0.2f, 3.0f);
+        shadowNormalBias = clampFloat(shadowNormalBias, 0.0f, 0.25f);
+        shadowSoftness = clampFloat(shadowSoftness, 0.5f, 2.5f);
         maxEntityShadowCasters = clampInt(maxEntityShadowCasters, 0, 64);
 
         coloredLightIntensity = clampFloat(coloredLightIntensity, 0.1f, 2.0f);
@@ -268,12 +371,42 @@ public final class LuxAddonConfig {
         coloredLightSaturation = clampFloat(coloredLightSaturation, 0.0f, 1.5f);
         coloredLightDaytimeBoost = clampFloat(coloredLightDaytimeBoost, 0.0f, 1.0f);
         coloredLightUpdatesPerTick = clampInt(coloredLightUpdatesPerTick, 8, 512);
+        coloredLightRefreshInterval = clampInt(coloredLightRefreshInterval, 1, 8);
 
         bloomStrength = clampFloat(bloomStrength, 0.0f, 2.0f);
         bloomThreshold = clampFloat(bloomThreshold, 0.10f, 1.50f);
         bloomRadius = clampFloat(bloomRadius, 0.25f, 2.50f);
         bloomMaxDistance = clampFloat(bloomMaxDistance, 32.0f, 512.0f);
         rimLightingStrength = clampFloat(rimLightingStrength, 0.0f, 1.0f);
+
+        gradeExposure = clampFloat(gradeExposure, 0.5f, 2.0f);
+        gradeContrast = clampFloat(gradeContrast, 0.5f, 1.6f);
+        gradeSaturation = clampFloat(gradeSaturation, 0.0f, 1.8f);
+        gradeVibrance = clampFloat(gradeVibrance, -0.5f, 1.0f);
+        gradeTemperature = clampFloat(gradeTemperature, -0.5f, 0.5f);
+        gradeTint = clampFloat(gradeTint, -0.5f, 0.5f);
+        gradeGamma = clampFloat(gradeGamma, 0.7f, 1.5f);
+
+        cloudStyle = dev.lhlux.clouds.CloudStyle.fromId(cloudStyle).getId();
+        cloudResolutionScale = clampFloat(cloudResolutionScale, 0.25f, 1.0f);
+        cloudQualitySteps = clampInt(cloudQualitySteps, 6, 32);
+        cloudDensity = clampFloat(cloudDensity, 0.1f, 2.0f);
+        cloudLayers = clampInt(cloudLayers, 1, 6);
+        cloudDepth = clampFloat(cloudDepth, 0.2f, 3.0f);
+        cloudCoverage = clampFloat(cloudCoverage, 0.1f, 1.0f);
+        cloudSpeed = clampFloat(cloudSpeed, 0.0f, 3.0f);
+        cloudHeight = clampFloat(cloudHeight, 96.0f, 320.0f);
+        cloudSunlightScattering = clampFloat(cloudSunlightScattering, 0.0f, 2.0f);
+        cumulusDensity = clampFloat(cumulusDensity, 0.0f, 2.0f);
+        stratusDensity = clampFloat(stratusDensity, 0.0f, 2.0f);
+        cirrusDensity = clampFloat(cirrusDensity, 0.0f, 2.0f);
+
+        biomeFogDensity = clampFloat(biomeFogDensity, 0.0f, 2.5f);
+        biomeFogHeightFalloff = clampFloat(biomeFogHeightFalloff, 0.2f, 3.0f);
+        biomeFogSunScattering = clampFloat(biomeFogSunScattering, 0.0f, 2.0f);
+        astroStarBrightness = clampFloat(astroStarBrightness, 0.2f, 2.5f);
+        astroNebulaIntensity = clampFloat(astroNebulaIntensity, 0.0f, 2.0f);
+        ambientParticleDensity = clampFloat(ambientParticleDensity, 0.1f, 2.5f);
 
         gpuWaterCausticsStrength = clampFloat(gpuWaterCausticsStrength, 0.0f, 1.5f);
         if (upscalerMode == null) {

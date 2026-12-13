@@ -5,6 +5,8 @@ run/
 out/
 compile-deps/
 references/
+research/
+src/main/resources/natives/
 *.iml
 .idea/
 .vscode/

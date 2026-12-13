@@ -1,6 +1,8 @@
 package dev.lhlux.mixin.client;
 
 import dev.lhlux.coloredlight.ColoredLightEngine;
+import dev.lhlux.coloredlight.ColoredLightVolume;
+import dev.lhlux.compat.ModCompat;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -20,7 +22,10 @@ public abstract class ClientLevelLightHookMixin {
         ClientLevel self = (ClientLevel) (Object) this;
         LevelChunk chunk = self.getChunkSource().getChunkNow(pos.x, pos.z);
         if (chunk != null) {
-            ColoredLightEngine.get().onChunkLoaded(self, chunk);
+            ColoredLightVolume.get().markDirty();
+            if (!ModCompat.isEmbeddiumLoaded()) {
+                ColoredLightEngine.get().onChunkLoaded(self, chunk);
+            }
         }
     }
 
@@ -35,6 +40,9 @@ public abstract class ClientLevelLightHookMixin {
     @Inject(method = "sendBlockUpdated", at = @At("TAIL"))
     private void lhlux$onBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags, CallbackInfo ci) {
         ClientLevel self = (ClientLevel) (Object) this;
-        ColoredLightEngine.get().onBlockChanged(self, pos);
+        ColoredLightVolume.get().markDirty();
+        if (!ModCompat.isEmbeddiumLoaded()) {
+            ColoredLightEngine.get().onBlockChanged(self, pos);
+        }
     }
 }

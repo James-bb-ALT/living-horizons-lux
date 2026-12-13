@@ -40,9 +40,9 @@ vec3 disocclusionFill(vec2 rawUv, vec2 safeUv) {
     }
 
     vec3 c0 = nearestCurr(safeUv).rgb;
-    vec3 c1 = texture(CurrColor, clampUv(safeUv + inward * SourceTexelSize * 2.0)).rgb;
-    vec3 c2 = texture(CurrColor, clampUv(safeUv + inward * SourceTexelSize * 5.0)).rgb;
-    return c0 * 0.58 + c1 * 0.27 + c2 * 0.15;
+    vec3 c1 = texture(CurrColor, clampUv(safeUv + inward * SourceTexelSize * 1.0)).rgb;
+    vec3 c2 = texture(CurrColor, clampUv(safeUv + inward * SourceTexelSize * 2.5)).rgb;
+    return c0 * 0.65 + c1 * 0.25 + c2 * 0.10;
 }
 
 void main() {
@@ -79,7 +79,7 @@ void main() {
     if (!outOfBounds && valid >= 0.5) {
         vec4 mCheck = texture(MotionSampler, safeUv);
         vec2 reprojectedBack = safeUv + mCheck.xy * strength;
-        if (mCheck.z < 0.5 || length(reprojectedBack - texCoord0) > maxTexel * 4.5) {
+        if (mCheck.z < 0.5 || length(reprojectedBack - texCoord0) > maxTexel * 2.0) {
             valid = 0.0;
         }
     }

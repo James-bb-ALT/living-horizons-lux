@@ -16,6 +16,8 @@ import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 
 /**
  * Spatial & Temporal Resolution Scaler supporting:
@@ -39,10 +41,14 @@ public final class SpatialResolutionScaler {
     );
 
     private final Matrix4f prevUnjitteredViewProj = new Matrix4f();
+    private final Matrix4f prevDhViewProj = new Matrix4f();
     private final Vector3f prevCamPos = new Vector3f();
+    private boolean hasPrevDhProj;
     private Object prevLevelIdentity;
     private int prevDestWidth = -1;
     private int prevDestHeight = -1;
+    private int prevSrcWidth = -1;
+    private int prevSrcHeight = -1;
     private boolean hasTemporalHistory;
     private boolean taauToggle;
     private int jitterFrameIndex;
@@ -69,6 +75,10 @@ public final class SpatialResolutionScaler {
 
     public boolean isGuardedByDh() {
         return guardedByDh;
+    }
+
+    public RenderTarget activeScaledTarget() {
+        return worldPassActive ? scaledTarget : null;
     }
 
     public void onConfigChanged() {
@@ -124,13 +134,13 @@ public final class SpatialResolutionScaler {
                 || Minecraft.useShaderTransparency()
                 || ModCompat.isExternalShaderPackActive()) {
             hasTemporalHistory = false;
+            hasPrevDhProj = false;
             return false;
         }
-
-        // Distant Horizons renders LOD terrain to full window size; scaling mainRenderTarget clips DH output
         if (cfg.dhDepthCompat && DistantHorizonsCompat.isDistantHorizonsRenderingActive()) {
             guardedByDh = true;
             hasTemporalHistory = false;
+            hasPrevDhProj = false;
             return false;
         }
 
@@ -150,7 +160,7 @@ public final class SpatialResolutionScaler {
             return false;
         }
 
-        if (cfg.upscalerMode == UpscalerMode.TEMPORAL_TAAU) {
+        if (cfg.upscalerMode == UpscalerMode.TEMPORAL_TAAU || cfg.upscalerMode == UpscalerMode.NATIVE_DLSS_FSR) {
             jitterFrameIndex++;
             float[] ndc = new float[2];
             float[] uv = new float[2];
@@ -179,7 +189,8 @@ public final class SpatialResolutionScaler {
      * the unjittered projection matrix after LevelRenderer finishes.
      */
     public boolean applyProjectionJitter(Matrix4f projectionMatrix) {
-        if (!worldPassActive || LuxAddonConfig.get().upscalerMode != UpscalerMode.TEMPORAL_TAAU) {
+        UpscalerMode mode = LuxAddonConfig.get().upscalerMode;
+        if (!worldPassActive || (mode != UpscalerMode.TEMPORAL_TAAU && mode != UpscalerMode.NATIVE_DLSS_FSR)) {
             return false;
         }
         if (Math.abs(currentJitterNdcX) <= 1.0e-7f && Math.abs(currentJitterNdcY) <= 1.0e-7f) {
@@ -205,13 +216,39 @@ public final class SpatialResolutionScaler {
         LuxAddonConfig cfg = LuxAddonConfig.get();
         UpscalerMode mode = cfg.upscalerMode != null ? cfg.upscalerMode : UpscalerMode.TEMPORAL_TAAU;
 
-        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNITS_012)) {
+        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNITS_0123)) {
             PostProcessSwapChain.blitDepth(
                     source.frameBufferId, source.width, source.height,
                     dest.frameBufferId, dest.width, dest.height
             );
 
-            if (mode == UpscalerMode.TEMPORAL_TAAU && taauShader.ensureCompiled()) {
+            if (mode == UpscalerMode.NATIVE_DLSS_FSR && NativeUpscalerBridge.get().isAvailable()) {
+                FrameMatrixCache frame = FrameMatrixCache.get();
+                if (frame.isValid() && NativeUpscalerBridge.get().tryUpscale(
+                        source.getColorTextureId(),
+                        source.getDepthTextureId(),
+                        dest.getColorTextureId(),
+                        source.width,
+                        source.height,
+                        dest.width,
+                        dest.height,
+                        currentJitterUvX * source.width,
+                        currentJitterUvY * source.height,
+                        cfg.lsrSharpness,
+                        !hasTemporalHistory,
+                        frame.viewProjection(),
+                        prevUnjitteredViewProj)) {
+                    prevUnjitteredViewProj.set(frame.viewProjection());
+                    prevCamPos.set(frame.cameraPos());
+                    prevLevelIdentity = mc.level;
+                    prevDestWidth = dest.width;
+                    prevDestHeight = dest.height;
+                    hasTemporalHistory = true;
+                    return;
+                }
+            }
+
+            if ((mode == UpscalerMode.TEMPORAL_TAAU || mode == UpscalerMode.NATIVE_DLSS_FSR) && taauShader.ensureCompiled()) {
                 renderTemporalTaau(mc, source, dest, cfg);
                 return;
             }
@@ -254,11 +291,23 @@ public final class SpatialResolutionScaler {
 
         boolean sameLevel = mc.level != null && prevLevelIdentity == mc.level;
         boolean sameSize = prevDestWidth == dw && prevDestHeight == dh;
+        boolean sameSrcSize = prevSrcWidth == source.width && prevSrcHeight == source.height;
         boolean smallMove = frame.isValid() && prevCamPos.distanceSquared(frame.cameraPos()) < 36.0f;
-        boolean historyValid = hasTemporalHistory && sameLevel && sameSize && smallMove && frame.isValid();
+        boolean historyValid = hasTemporalHistory && sameLevel && sameSize && sameSrcSize && smallMove && frame.isValid();
+
+        int dhDepthTex = cfg.dhDepthCompat ? DistantHorizonsCompat.getDhDepthTextureId() : 0;
+        Matrix4f currDhViewProj = new Matrix4f();
+        Matrix4f currDhInvViewProj = new Matrix4f();
+        boolean hasDhNow = dhDepthTex > 0 && frame.isValid()
+                && DistantHorizonsCompat.buildDhViewProj(frame.projection(), frame.viewRotation(), currDhViewProj);
+        if (hasDhNow) {
+            currDhInvViewProj.set(currDhViewProj).invert();
+        }
 
         Matrix4f currToPrev = new Matrix4f();
         Matrix4f currToPrevSky = new Matrix4f();
+        Matrix4f dhCurrToPrev = new Matrix4f();
+        boolean dhHistoryValid = historyValid && hasDhNow && hasPrevDhProj;
         if (historyValid) {
             Vector3f camDelta = new Vector3f(frame.cameraPos()).sub(prevCamPos);
             Matrix4f trans = new Matrix4f().translation(camDelta.x, camDelta.y, camDelta.z);
@@ -266,9 +315,15 @@ public final class SpatialResolutionScaler {
 
             Matrix4f rotProjInv = new Matrix4f(frame.projection()).mul(frame.viewRotation()).invert();
             currToPrevSky.set(prevUnjitteredViewProj).mul(rotProjInv);
+            if (dhHistoryValid) {
+                dhCurrToPrev.set(prevDhViewProj).mul(trans).mul(currDhInvViewProj);
+            } else {
+                dhCurrToPrev.set(currToPrevSky);
+            }
         } else {
             currToPrev.identity();
             currToPrevSky.identity();
+            dhCurrToPrev.identity();
         }
 
         RenderSystem.disableBlend();
@@ -277,13 +332,26 @@ public final class SpatialResolutionScaler {
         RenderSystem.disableCull();
         GlStateManager._colorMask(true, true, true, true);
 
+        GL13.glActiveTexture(GL13.GL_TEXTURE1);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, source.getDepthTextureId());
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+        if (hasDhNow) {
+            GL13.glActiveTexture(GL13.GL_TEXTURE3);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, dhDepthTex);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+        }
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
         currHist.bindWrite(true);
         taauShader.bind();
         taauShader.bindTexture("LowResColor", 0, source.getColorTextureId());
         taauShader.bindTexture("LowResDepth", 1, source.getDepthTextureId());
         taauShader.bindTexture("HistoryColor", 2, prevHist.getColorTextureId());
+        taauShader.bindTexture("DhDepthSampler", 3, hasDhNow ? dhDepthTex : source.getDepthTextureId());
         taauShader.setMat4("CurrToPrevMat", currToPrev);
         taauShader.setMat4("CurrToPrevSkyMat", currToPrevSky);
+        taauShader.setMat4("DhCurrToPrevMat", dhCurrToPrev);
+        taauShader.setInt("HasDhDepth", dhHistoryValid ? 1 : 0);
         taauShader.setVec2("JitterUv", currentJitterUvX, currentJitterUvY);
         taauShader.setVec2("LowResTexelSize", 1.0f / source.width, 1.0f / source.height);
         taauShader.setVec2("NativeTexelSize", 1.0f / dw, 1.0f / dh);
@@ -306,10 +374,18 @@ public final class SpatialResolutionScaler {
 
         if (frame.isValid()) {
             prevUnjitteredViewProj.set(frame.viewProjection());
+            if (hasDhNow) {
+                prevDhViewProj.set(currDhViewProj);
+                hasPrevDhProj = true;
+            } else {
+                hasPrevDhProj = false;
+            }
             prevCamPos.set(frame.cameraPos());
             prevLevelIdentity = mc.level;
             prevDestWidth = dw;
             prevDestHeight = dh;
+            prevSrcWidth = source.width;
+            prevSrcHeight = source.height;
             hasTemporalHistory = true;
             taauToggle = !taauToggle;
         } else {
@@ -331,9 +407,15 @@ public final class SpatialResolutionScaler {
         if (scaledTarget == null) {
             scaledTarget = new TextureTarget(width, height, true, Minecraft.ON_OSX);
             scaledTarget.setFilterMode(GL11.GL_LINEAR);
+            hasTemporalHistory = false;
+            hasPrevDhProj = false;
+            historySwapChain.destroyAll();
         } else if (scaledTarget.width != width || scaledTarget.height != height) {
             scaledTarget.resize(width, height, Minecraft.ON_OSX);
             scaledTarget.setFilterMode(GL11.GL_LINEAR);
+            hasTemporalHistory = false;
+            hasPrevDhProj = false;
+            historySwapChain.destroyAll();
         }
     }
 

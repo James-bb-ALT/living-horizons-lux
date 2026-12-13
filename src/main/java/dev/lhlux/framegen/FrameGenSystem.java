@@ -14,6 +14,8 @@ import net.minecraft.client.Minecraft;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 
 /**
  * Temporal Depth-Reprojection + Optical Interpolation Frame Generation engine.
@@ -53,6 +55,9 @@ public final class FrameGenSystem {
     private boolean hasPreviousRealFrame;
     private long realFrameStartNanos;
     private boolean currentFrameSynthetic;
+    private boolean stagedDepthValid;
+    private int stagedDepthWidth;
+    private int stagedDepthHeight;
 
     private FrameGenSystem() {
     }
@@ -73,8 +78,34 @@ public final class FrameGenSystem {
         cadence.reset();
         hasPreviousRealFrame = false;
         currentFrameSynthetic = false;
+        stagedDepthValid = false;
         if (!LuxAddonConfig.get().frameGenMode.isEnabled()) {
             releaseResources();
+        }
+    }
+
+    /**
+     * Stages the intact world depth buffer at the end of LevelRenderer.renderLevel before GameRenderer
+     * clears depth for hand/UI rendering.
+     */
+    public void captureWorldDepth(Minecraft mc) {
+        stagedDepthValid = false;
+        if (currentFrameSynthetic || !LuxAddonConfig.get().frameGenMode.isEnabled()) {
+            return;
+        }
+        RenderTarget main = mc.getMainRenderTarget();
+        if (main == null || main.width < 16 || main.height < 16) {
+            return;
+        }
+        try (GlStateGuard ignored = new GlStateGuard(0)) {
+            TextureTarget staged = swapChain.getOrCreate("fg_staged_depth", main.width, main.height, true, GL11.GL_NEAREST);
+            PostProcessSwapChain.blitDepth(main.frameBufferId, main.width, main.height, staged.frameBufferId, main.width, main.height);
+            main.bindWrite(false);
+            stagedDepthValid = true;
+            stagedDepthWidth = main.width;
+            stagedDepthHeight = main.height;
+        } catch (Throwable ignored) {
+            stagedDepthValid = false;
         }
     }
 
@@ -84,6 +115,7 @@ public final class FrameGenSystem {
      */
     public boolean beginWorldFrame(Minecraft mc) {
         currentFrameSynthetic = false;
+        stagedDepthValid = false;
         LuxAddonConfig cfg = LuxAddonConfig.get();
         if (!cfg.frameGenMode.isEnabled()) {
             return false;
@@ -99,11 +131,16 @@ public final class FrameGenSystem {
             return false;
         }
 
+        boolean thirdPerson = mc.options != null && !mc.options.getCameraType().isFirstPerson();
+        boolean ridingMount = mc.player != null && mc.player.isPassenger();
+
         FrameGenCadenceController.Decision decision = cadence.decideNextFrame(
                 cfg,
                 mc.level,
                 mc.screen != null,
                 ModCompat.isExternalShaderPackActive(),
+                thirdPerson,
+                ridingMount,
                 main.width,
                 main.height,
                 frame.cameraPos(),
@@ -153,8 +190,15 @@ public final class FrameGenSystem {
 
         int w = main.width;
         int h = main.height;
+        if (!stagedDepthValid || stagedDepthWidth != w || stagedDepthHeight != h) {
+            stagedDepthValid = false;
+            cadence.reset();
+            return;
+        }
+        stagedDepthValid = false;
 
         try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNITS_012)) {
+            TextureTarget stagedDepth = swapChain.getOrCreate("fg_staged_depth", w, h, true, GL11.GL_NEAREST);
             TextureTarget currHistory = swapChain.getOrCreate("fg_curr", w, h, true, GL11.GL_LINEAR);
             TextureTarget prevHistory = swapChain.getOrCreate("fg_prev", w, h, true, GL11.GL_LINEAR);
 
@@ -169,8 +213,8 @@ public final class FrameGenSystem {
                 hasPreviousRealFrame = true;
             }
 
-            // Copy world depth into history depth buffer
-            PostProcessSwapChain.blitDepth(main.frameBufferId, w, h, currHistory.frameBufferId, w, h);
+            // Copy intact pre-clear world depth into history depth buffer
+            PostProcessSwapChain.blitDepth(stagedDepth.frameBufferId, w, h, currHistory.frameBufferId, w, h);
 
             // Snapshot color + edge mask via prepareShader
             GlStateManager._colorMask(true, true, true, true);
@@ -179,10 +223,15 @@ public final class FrameGenSystem {
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
 
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, stagedDepth.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
             currHistory.bindWrite(true);
             prepareShader.bind();
             prepareShader.bindTexture("SceneSampler", 0, main.getColorTextureId());
-            prepareShader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
+            prepareShader.bindTexture("DepthSampler", 1, stagedDepth.getDepthTextureId());
             prepareShader.setVec2("SourceTexelSize", 1.0f / w, 1.0f / h);
             PostProcessSwapChain.drawFullscreenQuad();
 
@@ -235,6 +284,10 @@ public final class FrameGenSystem {
             RenderSystem.disableCull();
 
             // 1. Signed RGBA16F motion pass
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, currHistory.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+
             motion.bindWrite(true);
             motionShader.bind();
             motionShader.bindTexture("HistoryDepth", 0, currHistory.getDepthTextureId());
@@ -288,12 +341,21 @@ public final class FrameGenSystem {
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
 
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, currHistory.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+
             motion.bindWrite(true);
             motionShader.bind();
             motionShader.bindTexture("HistoryDepth", 0, currHistory.getDepthTextureId());
             motionShader.setMat4("ReprojectionMat", reprojectionMat);
             motionShader.setMat4("SkyReprojectionMat", skyReprojectionMat);
             PostProcessSwapChain.drawFullscreenQuad();
+
+            GL13.glActiveTexture(GL13.GL_TEXTURE3);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, currHistory.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
 
             PostProcessSwapChain.blitDepth(currHistory.frameBufferId, w, h, main.frameBufferId, w, h);
             main.bindWrite(true);
@@ -318,6 +380,7 @@ public final class FrameGenSystem {
         cadence.reset();
         hasPreviousRealFrame = false;
         currentFrameSynthetic = false;
+        stagedDepthValid = false;
         swapChain.destroyAll();
         prepareShader.destroy();
         motionShader.destroy();

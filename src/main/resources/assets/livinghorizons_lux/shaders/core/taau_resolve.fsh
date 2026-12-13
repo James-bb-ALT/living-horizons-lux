@@ -3,8 +3,11 @@
 uniform sampler2D LowResColor;
 uniform sampler2D LowResDepth;
 uniform sampler2D HistoryColor;
+uniform sampler2D DhDepthSampler;
 uniform mat4 CurrToPrevMat;
 uniform mat4 CurrToPrevSkyMat;
+uniform mat4 DhCurrToPrevMat;
+uniform int HasDhDepth;
 uniform vec2 JitterUv;
 uniform vec2 LowResTexelSize;
 uniform vec2 NativeTexelSize;
@@ -105,9 +108,20 @@ void main() {
 
     vec2 depthUv = clampLowUv(texCoord0 + bestOffset);
     vec4 currClip = vec4(depthUv * 2.0 - 1.0, minDepth * 2.0 - 1.0, 1.0);
-    vec4 prevClip = (minDepth >= 0.99995)
-            ? (CurrToPrevSkyMat * currClip)
-            : (CurrToPrevMat * currClip);
+    vec4 prevClip;
+    if (minDepth >= 0.99995 && HasDhDepth != 0) {
+        float dhDepth = texture(DhDepthSampler, depthUv).r;
+        if (dhDepth < 0.99995) {
+            vec4 dhClip = vec4(depthUv * 2.0 - 1.0, dhDepth * 2.0 - 1.0, 1.0);
+            prevClip = DhCurrToPrevMat * dhClip;
+        } else {
+            prevClip = CurrToPrevSkyMat * currClip;
+        }
+    } else {
+        prevClip = (minDepth >= 0.99995)
+                ? (CurrToPrevSkyMat * currClip)
+                : (CurrToPrevMat * currClip);
+    }
 
     if (prevClip.w <= 1.0e-5) {
         fragColor = vec4(currCenterRgb, 1.0);
@@ -125,13 +139,13 @@ void main() {
     m1 /= 9.0;
     m2 /= 9.0;
     vec3 sigma = sqrt(max(vec3(0.0), m2 - m1 * m1));
-    float clipScale = 1.25;
+    float clipScale = 1.0;
     vec3 boxMin = m1 - sigma * clipScale;
     vec3 boxMax = m1 + sigma * clipScale;
     vec3 clippedHistYcc = clamp(histYcc, boxMin, boxMax);
 
     float velPixels = length((prevUv - texCoord0) / max(NativeTexelSize, vec2(1.0e-5)));
-    float blendAlpha = clamp(0.12 + velPixels * 0.025, 0.12, 0.42);
+    float blendAlpha = clamp(0.18 + velPixels * 0.04, 0.18, 0.65);
     vec3 resolvedYcc = mix(clippedHistYcc, centerYcc, blendAlpha);
 
     fragColor = vec4(yCoCgToRgb(resolvedYcc), 1.0);

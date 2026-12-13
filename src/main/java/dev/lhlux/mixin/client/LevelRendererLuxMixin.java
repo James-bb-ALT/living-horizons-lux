@@ -2,10 +2,17 @@ package dev.lhlux.mixin.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.lhlux.atmosphere.BiomeFogPass;
+import dev.lhlux.clouds.GpuCloudPass;
+import dev.lhlux.coloredlight.ColoredLightVolume;
+import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.framegen.FrameGenSystem;
+import dev.lhlux.post.GpuWaterCausticsPass;
 import dev.lhlux.post.SpatialResolutionScaler;
 import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.shadows.CascadedShadowEngine;
+import dev.lhlux.shadows.GpuShadowCompositePass;
+import dev.lhlux.sky.AstroSkyPass;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -58,6 +65,7 @@ public abstract class LevelRendererLuxMixin {
         }
 
         CascadedShadowEngine.get().prepareShadows(mc, camera, partialTick);
+        ColoredLightVolume.get().prepareForRender(mc, partialTick);
         if (SpatialResolutionScaler.get().beginWorldRender(mc)) {
             lhlux$savedProjection.set(projectionMatrix);
             if (SpatialResolutionScaler.get().applyProjectionJitter(projectionMatrix)) {
@@ -87,8 +95,40 @@ public abstract class LevelRendererLuxMixin {
             projectionMatrix.set(lhlux$savedProjection);
             RenderSystem.setProjectionMatrix(lhlux$savedProjection, RenderSystem.getVertexSorting());
         }
-        if (!FrameGenSystem.get().isCurrentFrameSynthetic() && SpatialResolutionScaler.get().isWorldPassActive()) {
-            SpatialResolutionScaler.get().finishWorldRender(Minecraft.getInstance());
+        if (!FrameGenSystem.get().isCurrentFrameSynthetic()) {
+            Minecraft mc = Minecraft.getInstance();
+            GpuShadowCompositePass.get().apply(mc);
+            AstroSkyPass.get().apply(mc);
+            GpuCloudPass.get().apply(mc);
+            GpuWaterCausticsPass.get().apply(mc);
+            BiomeFogPass.get().apply(mc);
+            GpuDynamicColoredLightPass.get().apply(mc, partialTick);
+            if (SpatialResolutionScaler.get().isWorldPassActive()) {
+                SpatialResolutionScaler.get().finishWorldRender(mc);
+            }
+            FrameGenSystem.get().captureWorldDepth(mc);
+        }
+    }
+
+    @Inject(
+            method = "renderClouds(Lcom/mojang/blaze3d/vertex/PoseStack;Lorg/joml/Matrix4f;FDDD)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 0
+    )
+    private void lhlux$suppressVanillaCloudsWhenGpuActive(
+            PoseStack poseStack,
+            Matrix4f projectionMatrix,
+            float partialTick,
+            double camX,
+            double camY,
+            double camZ,
+            CallbackInfo ci
+    ) {
+        dev.lhlux.config.LuxAddonConfig cfg = dev.lhlux.config.LuxAddonConfig.get();
+        if (cfg.getCloudStyleEnum() != dev.lhlux.clouds.CloudStyle.OFF
+                && !dev.lhlux.compat.ModCompat.isExternalShaderPackActive()) {
+            ci.cancel();
         }
     }
 

@@ -14,7 +14,29 @@ vec2 safeUv(vec2 uv) {
     return clamp(uv, inset, vec2(1.0) - inset);
 }
 
-// Edge-adaptive directional spatial upscaling (NIS / FSR1 EASU-style) + RCAS sharpening
+// Clean-room FSR1-style 12-tap Lanczos2 EASU + RCAS sharpening
+float lanczos2(float d2) {
+    // Fast polynomial approximation of Lanczos2 on squared distance d2 in [0, 4]
+    float x = clamp(d2, 0.0, 4.0);
+    float wB = (0.4 * x - 1.0);
+    float wA = (0.25 * x - 1.0);
+    wB *= wB;
+    wA *= wA;
+    wB -= 0.0;
+    return wA * (25.0 / 16.0 * wB - 9.0 / 16.0) * wB;
+}
+
+void easuTap(inout vec3 accum, inout float totalW, vec2 off, vec2 fp, vec2 dir, vec2 lenScale, vec2 base) {
+    vec2 v = off - fp;
+    float rotX = dot(v, dir) * lenScale.x;
+    float rotY = dot(v, vec2(-dir.y, dir.x)) * lenScale.y;
+    float d2 = clamp(rotX * rotX + rotY * rotY, 0.0, 4.0);
+    float w = max(lanczos2(d2), 0.0);
+    vec3 c = texture(LowResSampler, safeUv(base + off * SourceTexelSize)).rgb;
+    accum += c * w;
+    totalW += w;
+}
+
 void main() {
     vec2 uv = safeUv(texCoord0);
     vec2 texSize = 1.0 / max(SourceTexelSize, vec2(1.0e-6));
@@ -25,28 +47,46 @@ void main() {
     vec2 tx = vec2(SourceTexelSize.x, 0.0);
     vec2 ty = vec2(0.0, SourceTexelSize.y);
 
+    float l00 = dot(texture(LowResSampler, safeUv(base)).rgb, LUMA);
+    float l10 = dot(texture(LowResSampler, safeUv(base + tx)).rgb, LUMA);
+    float l01 = dot(texture(LowResSampler, safeUv(base + ty)).rgb, LUMA);
+    float l11 = dot(texture(LowResSampler, safeUv(base + tx + ty)).rgb, LUMA);
+    float lN  = dot(texture(LowResSampler, safeUv(base - ty)).rgb, LUMA);
+    float lS  = dot(texture(LowResSampler, safeUv(base + ty * 2.0)).rgb, LUMA);
+    float lW  = dot(texture(LowResSampler, safeUv(base - tx)).rgb, LUMA);
+    float lE  = dot(texture(LowResSampler, safeUv(base + tx * 2.0)).rgb, LUMA);
+
+    vec2 grad = vec2((l10 - lW) + (lE - l00), (l01 - lN) + (lS - l00));
+    float gradLen = length(grad);
+    vec2 dir = (gradLen > 1.0e-4) ? (grad / gradLen) : vec2(1.0, 0.0);
+    float edgeStrength = clamp(gradLen * 2.0, 0.0, 1.0);
+    // Stretch kernel along edge tangent and tighten across edge normal
+    vec2 lenScale = vec2(mix(1.0, 0.55, edgeStrength), mix(1.0, 1.35, edgeStrength));
+
+    vec3 accum = vec3(0.0);
+    float totalW = 0.0;
+    // 12-tap cross-plus-quad pattern around texel base
+    easuTap(accum, totalW, vec2( 0.0, -1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 1.0, -1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2(-1.0,  0.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 0.0,  0.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 1.0,  0.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 2.0,  0.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2(-1.0,  1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 0.0,  1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 1.0,  1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 2.0,  1.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 0.0,  2.0), fp, dir, lenScale, base);
+    easuTap(accum, totalW, vec2( 1.0,  2.0), fp, dir, lenScale, base);
+
     vec3 c00 = texture(LowResSampler, safeUv(base)).rgb;
     vec3 c10 = texture(LowResSampler, safeUv(base + tx)).rgb;
     vec3 c01 = texture(LowResSampler, safeUv(base + ty)).rgb;
     vec3 c11 = texture(LowResSampler, safeUv(base + tx + ty)).rgb;
-
-    vec3 lN = texture(LowResSampler, safeUv(base - ty)).rgb;
-    vec3 lS = texture(LowResSampler, safeUv(base + ty * 2.0)).rgb;
-    vec3 lW = texture(LowResSampler, safeUv(base - tx)).rgb;
-    vec3 lE = texture(LowResSampler, safeUv(base + tx * 2.0)).rgb;
-
-    float gH = abs(dot(c10 - lW, LUMA)) + abs(dot(lE - c00, LUMA));
-    float gV = abs(dot(c01 - lN, LUMA)) + abs(dot(lS - c00, LUMA));
-    float aniso = clamp((gV - gH) / max(gV + gH, 1.0e-4), -1.0, 1.0);
-
-    // Directional edge-preserving interpolation weight
-    vec2 w = fp;
-    if (abs(aniso) > 0.20) {
-        vec2 smoothW = smoothstep(vec2(0.0), vec2(1.0), fp);
-        w = mix(fp, smoothW, abs(aniso) * 0.65);
-    }
-
-    vec3 upscaled = mix(mix(c00, c10, w.x), mix(c01, c11, w.x), w.y);
+    vec3 min4 = min(min(c00, c10), min(c01, c11));
+    vec3 max4 = max(max(c00, c10), max(c01, c11));
+    // Anti-ringing clamp against 2x2 texel neighborhood
+    vec3 upscaled = clamp(accum / max(totalW, 1.0e-5), min4, max4);
 
     if (Sharpness <= 0.001) {
         fragColor = vec4(upscaled, 1.0);

@@ -1,6 +1,7 @@
 package dev.lhlux.gui;
 
 import dev.lhlux.coloredlight.ColoredLightEngine;
+import dev.lhlux.coloredlight.ColoredLightVolume;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.compat.DistantHorizonsCompat;
 import dev.lhlux.compat.ModCompat;
@@ -26,7 +27,12 @@ public final class LuxDebugHud {
         sb.append("CSM:").append(CascadedShadowEngine.get().isActive() ? "HW-PCF(" + cfg.shadowResolution + ")" : "OFF");
 
         GpuDynamicColoredLightPass gpuCl = GpuDynamicColoredLightPass.get();
-        if (ColoredLightEngine.get().isActive() || gpuCl.activeLightCount() > 0) {
+        if (ColoredLightVolume.get().isActive()) {
+            sb.append(" CL:Vol3D");
+            if (gpuCl.activeLightCount() > 0) {
+                sb.append("+Dyn(").append(gpuCl.activeLightCount()).append(")");
+            }
+        } else if (ColoredLightEngine.get().isActive() || gpuCl.activeLightCount() > 0) {
             sb.append(" CL:").append(gpuCl.isUsingComputePath() ? "CS(" : "GL33(")
                     .append(gpuCl.activeLightCount()).append(")");
         } else {

@@ -79,4 +79,58 @@ class FrameGenCadenceControllerTest {
         assertEquals(FrameGenCadenceController.Decision.SYNTHETIC_INTERPOLATE,
                 ctrl.decideNextFrame(cfg, level, false, false, 1280, 720, cam, 1f, 0f, 9_000_000L));
     }
+
+    @Test
+    void thirdPersonForcesRealFramesToPreventEntityDuplication() {
+        FrameGenCadenceController ctrl = new FrameGenCadenceController();
+        LuxAddonConfig cfg = new LuxAddonConfig();
+        cfg.frameGenMode = FrameGenMode.TFR_ADAPTIVE;
+        Object level = new Object();
+        Vector3f cam = new Vector3f(0.0f, 64.0f, 0.0f);
+        Matrix4f rot = new Matrix4f().identity();
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, true, false, 1920, 1080, cam, 0f, 0f, rot, 1_000_000L));
+        ctrl.recordRealFrameCompleted(level, 1920, 1080, cam, 0f, 0f, rot, 30_000_000L);
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, true, false, 1920, 1080, cam, 0.1f, 0f, rot, 9_000_000L));
+    }
+
+    @Test
+    void ridingMountWithCameraMotionForcesRealFrames() {
+        FrameGenCadenceController ctrl = new FrameGenCadenceController();
+        LuxAddonConfig cfg = new LuxAddonConfig();
+        cfg.frameGenMode = FrameGenMode.TFR_2X;
+        Object level = new Object();
+        Vector3f cam = new Vector3f(0.0f, 120.0f, 0.0f);
+        Matrix4f baseRot = new Matrix4f().identity();
+        Matrix4f pannedRot = new Matrix4f().rotationY((float) Math.toRadians(1.0));
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, false, true, 1920, 1080, cam, 0f, 0f, baseRot, 1_000_000L));
+        ctrl.recordRealFrameCompleted(level, 1920, 1080, cam, 0f, 0f, baseRot, 16_000_000L);
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, false, true, 1920, 1080, cam, 1f, 0f, pannedRot, 9_000_000L));
+    }
+
+    @Test
+    void clampsPermissiveLegacySnapThresholdDuringRapidPanning() {
+        FrameGenCadenceController ctrl = new FrameGenCadenceController();
+        LuxAddonConfig cfg = new LuxAddonConfig();
+        cfg.frameGenMode = FrameGenMode.TFR_2X;
+        cfg.frameGenMaxCameraSnapDegrees = 25.0f;
+        Object level = new Object();
+        Vector3f cam = new Vector3f(0.0f, 64.0f, 0.0f);
+        Matrix4f baseRot = new Matrix4f().identity();
+        Matrix4f panned7Deg = new Matrix4f().rotationY((float) Math.toRadians(7.0));
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, false, false, 1920, 1080, cam, 0f, 0f, baseRot, 1_000_000L));
+        ctrl.recordRealFrameCompleted(level, 1920, 1080, cam, 0f, 0f, baseRot, 16_000_000L);
+
+        assertEquals(FrameGenCadenceController.Decision.REAL_AND_CAPTURE,
+                ctrl.decideNextFrame(cfg, level, false, false, false, false, 1920, 1080, cam, 7f, 0f, panned7Deg, 9_000_000L));
+    }
 }

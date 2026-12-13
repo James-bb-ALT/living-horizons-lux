@@ -135,12 +135,15 @@ void main() {
     float lightLuma = dot(lightHue, vec3(0.2126, 0.7152, 0.0722));
     vec3 satHue = max(vec3(0.0), mix(vec3(lightLuma), lightHue, clamp(Saturation, 0.0, 1.5)));
 
-    float dayScale = mix(1.0, 0.35 + 0.65 * clamp(DaytimeBoost, 0.0, 1.0), clamp(DaylightFactor, 0.0, 1.0));
-    float strength = accumPeak * GlobalIntensity * dayScale;
+    float sceneLuma = dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float dayNorm = clamp(DaylightFactor, 0.0, 1.0);
+    float dayScale = mix(1.0, 0.10 + 0.35 * clamp(DaytimeBoost, 0.0, 1.0), dayNorm);
+    float lumaDamp = 1.0 - smoothstep(0.35, 0.92, sceneLuma) * 0.75;
+    float strength = accumPeak * GlobalIntensity * dayScale * lumaDamp;
 
-    // Hue-preserving albedo tinting + smooth radial glow so colored torches & handheld lights read clearly even in daylight
-    float tintAmt = clamp(strength * 1.15, 0.0, 0.82);
-    vec3 lit = mix(scene.rgb, scene.rgb * satHue * 1.25, tintAmt) + satHue * (strength * 0.24);
+    // Gentle night/indoor tinting + soft additive glow so sunlit sandstone is never stained pink/red
+    float tintAmt = clamp(strength * 0.55, 0.0, 0.50) * (1.0 - dayNorm * 0.70);
+    vec3 lit = mix(scene.rgb, scene.rgb * satHue * 1.15, tintAmt) + satHue * (strength * 0.22);
     lit = min(lit, 0.94 + (lit - 0.94) / (1.0 + max(lit - 0.94, vec3(0.0)) * 1.8));
     imageStore(OutImage, px, vec4(clamp(lit, 0.0, 1.0), scene.a));
 }

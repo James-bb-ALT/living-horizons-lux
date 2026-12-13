@@ -47,6 +47,7 @@ public final class FrameGenCadenceController {
     ) {
         return decideNextFrame(
                 cfg, levelIdentity, screenOpen, externalShadersActive,
+                false, false,
                 viewportWidth, viewportHeight, camPos, camYaw, camPitch, null, nowNanos
         );
     }
@@ -64,10 +65,33 @@ public final class FrameGenCadenceController {
             Matrix4f viewRotation,
             long nowNanos
     ) {
+        return decideNextFrame(
+                cfg, levelIdentity, screenOpen, externalShadersActive,
+                false, false,
+                viewportWidth, viewportHeight, camPos, camYaw, camPitch, viewRotation, nowNanos
+        );
+    }
+
+    public Decision decideNextFrame(
+            LuxAddonConfig cfg,
+            Object levelIdentity,
+            boolean screenOpen,
+            boolean externalShadersActive,
+            boolean thirdPerson,
+            boolean ridingMount,
+            int viewportWidth,
+            int viewportHeight,
+            Vector3f camPos,
+            float camYaw,
+            float camPitch,
+            Matrix4f viewRotation,
+            long nowNanos
+    ) {
         if (!cfg.frameGenMode.isEnabled()
                 || levelIdentity == null
                 || screenOpen
                 || externalShadersActive
+                || thirdPerson
                 || viewportWidth < 16
                 || viewportHeight < 16) {
             resetHistory(levelIdentity, viewportWidth, viewportHeight, camPos, camYaw, camPitch, viewRotation, nowNanos);
@@ -90,7 +114,6 @@ public final class FrameGenCadenceController {
 
         // Camera snap / teleport guard against ghosting (checks 3D rotation matrix if available, plus Euler fallback)
         float distSq = prevCamPos.distanceSquared(camPos);
-        float maxTeleportSq = cfg.frameGenMaxTeleportBlocks * cfg.frameGenMaxTeleportBlocks;
         float rotDeg;
         if (viewRotation != null) {
             rotDeg = matrixRotationAngleDegrees(viewRotation, prevViewRot);
@@ -99,7 +122,14 @@ public final class FrameGenCadenceController {
             float pitchDelta = Math.abs(camPitch - prevPitch);
             rotDeg = Math.max(yawDelta, pitchDelta);
         }
-        boolean snapped = distSq > maxTeleportSq || rotDeg > cfg.frameGenMaxCameraSnapDegrees;
+        if (ridingMount && (rotDeg > 0.35f || distSq > 0.0025f)) {
+            resetHistory(levelIdentity, viewportWidth, viewportHeight, camPos, camYaw, camPitch, viewRotation, nowNanos);
+            return Decision.REAL_AND_CAPTURE;
+        }
+        float effectiveSnapDeg = Math.min(cfg.frameGenMaxCameraSnapDegrees, 6.0f);
+        float effectiveMaxTeleport = Math.min(cfg.frameGenMaxTeleportBlocks, 1.5f);
+        float maxTeleportSq = effectiveMaxTeleport * effectiveMaxTeleport;
+        boolean snapped = distSq > maxTeleportSq || rotDeg > effectiveSnapDeg;
         if (snapped) {
             resetHistory(levelIdentity, viewportWidth, viewportHeight, camPos, camYaw, camPitch, viewRotation, nowNanos);
             return Decision.REAL_AND_CAPTURE;
@@ -192,8 +222,11 @@ public final class FrameGenCadenceController {
                 }
             }
         };
-        // Fast flying (> 0.5 blocks/frame) or rapid panning (> 4.5 deg/frame) caps streak at 1 to stop flicker
-        if (base > 1 && (distSq > 0.25f || rotDeg > 4.5f)) {
+        if (rotDeg > 4.5f) {
+            return 0;
+        }
+        // Fast flying (> 0.3 blocks/frame) or panning (> 2.0 deg/frame) caps streak at 1 to stop flicker
+        if (base > 1 && (distSq > 0.09f || rotDeg > 2.0f)) {
             return 1;
         }
         return base;

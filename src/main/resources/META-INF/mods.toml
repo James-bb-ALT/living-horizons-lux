@@ -34,7 +34,7 @@ side="CLIENT"
 
 [[dependencies.${mod_id}]]
 modId="embeddium"
-mandatory=false
+mandatory=true
 versionRange="[0.3.0,)"
 ordering="AFTER"
 side="CLIENT"

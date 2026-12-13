@@ -1,9 +1,8 @@
 package dev.lhlux.mixin.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.framegen.FrameGenSystem;
-import dev.lhlux.post.GpuWaterCausticsPass;
+import dev.lhlux.post.ColorGradingPass;
 import dev.lhlux.post.SelectiveBloomPass;
 import dev.lhlux.post.SpatialResolutionScaler;
 import net.minecraft.client.Minecraft;
@@ -58,9 +57,8 @@ public abstract class GameRendererLuxMixin {
             return;
         }
         try {
-            GpuWaterCausticsPass.get().apply(mc);
-            GpuDynamicColoredLightPass.get().apply(mc, partialTick);
             SelectiveBloomPass.get().apply(mc);
+            ColorGradingPass.get().apply(mc);
             if (SpatialResolutionScaler.get().isWorldPassActive()) {
                 SpatialResolutionScaler.get().finishWorldRender(mc);
             }

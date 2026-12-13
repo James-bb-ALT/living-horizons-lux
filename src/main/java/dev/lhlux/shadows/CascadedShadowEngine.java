@@ -118,32 +118,41 @@ public final class CascadedShadowEngine {
             return;
         }
 
+        int nearRegions = lists.nearLists() != null ? lists.nearLists().regionCount() : 0;
+        int farRegions = lists.farLists() != null ? lists.farLists().regionCount() : 0;
+
         shadowPassActive = true;
         try (GlStateGuard ignored = new GlStateGuard(0)) {
             if (updateNear && lists.nearLists() != null) {
                 nearTarget.bindForWrite();
                 GL11.glClearDepth(1.0);
                 GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-                embeddiumBridge.renderCascade(nearCascade, lists.chunkRenderer(), lists.nearLists());
+                if (nearRegions > 0) {
+                    embeddiumBridge.renderCascade(nearCascade, lists.chunkRenderer(), lists.nearLists());
+                }
                 if (cfg.entityShadowsEnabled) {
                     EntityShadowPass.render(mc, camera, partialTick, nearCascade);
                 }
-                cadenceCache.markNearUpdated(camPos, sunDir);
+                if (nearRegions > 0) {
+                    cadenceCache.markNearUpdated(camPos, sunDir);
+                }
             }
 
             if (updateFar && lists.farLists() != null) {
                 farTarget.bindForWrite();
                 GL11.glClearDepth(1.0);
                 GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-                embeddiumBridge.renderCascade(farCascade, lists.chunkRenderer(), lists.farLists());
-                cadenceCache.markFarUpdated(camPos, sunDir);
+                if (farRegions > 0) {
+                    embeddiumBridge.renderCascade(farCascade, lists.chunkRenderer(), lists.farLists());
+                    cadenceCache.markFarUpdated(camPos, sunDir);
+                }
             }
-            if (!loggedFirstRender) {
+            if (!loggedFirstRender && (nearRegions > 0 || farRegions > 0)) {
                 loggedFirstRender = true;
                 LivingHorizonsLuxMod.LOGGER.info(
                         "CSM active: nearRegions={}, farRegions={}, daylight={}, strength={}",
-                        lists.nearLists() != null ? lists.nearLists().regionCount() : -1,
-                        lists.farLists() != null ? lists.farLists().regionCount() : -1,
+                        nearRegions,
+                        farRegions,
                         frame.daylightFactor(),
                         effectiveShadowStrength()
                 );
@@ -189,6 +198,10 @@ public final class CascadedShadowEngine {
         FrameMatrixCache frame = FrameMatrixCache.get();
         float rainAtten = 1.0f - frame.rainLevel() * 0.72f;
         return LuxAddonConfig.get().shadowStrength * frame.daylightFactor() * rainAtten;
+    }
+
+    public int fallbackDepthTexture() {
+        return ensureFallbackDepthTexture();
     }
 
     private int ensureFallbackDepthTexture() {

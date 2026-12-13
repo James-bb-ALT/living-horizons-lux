@@ -3,6 +3,8 @@ package dev.lhlux.coloredlight;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +40,7 @@ public final class ColoredLightEngine {
     private final Object pendingBlockLock = new Object();
     private final ConcurrentLinkedQueue<LevelChunk> pendingChunkScans = new ConcurrentLinkedQueue<>();
     private final LongOpenHashSet dirtySectionsForRender = new LongOpenHashSet();
-    private final ConcurrentHashMap<Long, Integer> activeEmitters = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Long2IntOpenHashMap> chunkEmitters = new ConcurrentHashMap<>();
     private final Object dirtyLock = new Object();
     private final ReentrantLock propagatorLock = new ReentrantLock();
     private volatile boolean pendingResetClear;
@@ -120,7 +122,7 @@ public final class ColoredLightEngine {
             return;
         }
         storage.removeChunk(chunkX, chunkZ, level.getMinSection(), level.getMaxSection() - 1);
-        activeEmitters.keySet().removeIf(k -> (BlockPos.getX(k) >> 4) == chunkX && (BlockPos.getZ(k) >> 4) == chunkZ);
+        chunkEmitters.remove(net.minecraft.world.level.ChunkPos.asLong(chunkX, chunkZ));
     }
 
     public void onBlockChanged(ClientLevel level, BlockPos pos) {
@@ -135,9 +137,9 @@ public final class ColoredLightEngine {
         BlockState state = level.getBlockState(pos);
         int immediateEmit = LightColorRegistry.getEmissionRgb4(state, EmptyBlockGetter.INSTANCE, pos);
         if (immediateEmit != 0) {
-            activeEmitters.put(packed, immediateEmit);
+            putEmitter(packed, immediateEmit);
         } else {
-            activeEmitters.remove(packed);
+            removeEmitter(packed);
         }
 
         if (RenderSystem.isOnRenderThread() && propagatorLock.tryLock()) {
@@ -344,7 +346,7 @@ public final class ColoredLightEngine {
                         mpos.set(wx, wy, wz);
                         int emit = LightColorRegistry.getEmissionRgb4(state, EmptyBlockGetter.INSTANCE, mpos);
                         if (emit != 0) {
-                            activeEmitters.put(BlockPos.asLong(wx, wy, wz), emit);
+                            putEmitter(BlockPos.asLong(wx, wy, wz), emit);
                             int prev = storage.getLight(wx, wy, wz);
                             int merged = Rgb4Color.componentMax(prev, emit);
                             if (merged != prev) {
@@ -385,11 +387,11 @@ public final class ColoredLightEngine {
             propagator.enqueueDecrease(x, y, z, prev);
         }
         if (emit != 0) {
-            activeEmitters.put(packedPos, emit);
+            putEmitter(packedPos, emit);
             storage.setLight(x, y, z, emit);
             propagator.enqueueIncrease(x, y, z, emit);
         } else {
-            activeEmitters.remove(packedPos);
+            removeEmitter(packedPos);
             if (!state.canOcclude()) {
                 // Re-seed from brightest neighbor if block was broken/opened
                 int best = 0;
@@ -437,42 +439,119 @@ public final class ColoredLightEngine {
      * Safe to call from Embeddium chunk meshing worker threads.
      */
     public void sampleTintMultiplier(BlockAndTintGetter level, BlockPos pos, int blockLight, int skyLight, float[] outRgb) {
+        sampleTintMultiplier(level, pos, false, null, blockLight, skyLight, outRgb);
+    }
+
+    /**
+     * Face-aware, smooth tangent-plane RGB tint sampling that prevents interior lights from
+     * bleeding through solid walls onto sunlit exterior faces.
+     * Safe to call from Embeddium chunk meshing worker threads.
+     */
+    public void sampleTintMultiplier(
+            BlockAndTintGetter level,
+            BlockPos pos,
+            boolean solidBlock,
+            Direction face,
+            int blockLight,
+            int skyLight,
+            float[] outRgb
+    ) {
         outRgb[0] = 1.0f;
         outRgb[1] = 1.0f;
         outRgb[2] = 1.0f;
         if (!isActive() || blockLight <= 0) {
             return;
         }
-        int packed = storage.getLight(pos.getX(), pos.getY(), pos.getZ());
-        if (packed == 0) {
-            // Check 6 neighbors gently for faces adjacent to solid emissive blocks
-            int x = pos.getX();
-            int y = pos.getY();
-            int z = pos.getZ();
-            packed = Rgb4Color.componentMax(
-                    Rgb4Color.componentMax(storage.getLight(x + 1, y, z), storage.getLight(x - 1, y, z)),
-                    Rgb4Color.componentMax(
-                            Rgb4Color.componentMax(storage.getLight(x, y + 1, z), storage.getLight(x, y - 1, z)),
-                            Rgb4Color.componentMax(storage.getLight(x, y, z + 1), storage.getLight(x, y, z - 1))
-                    )
-            );
-            if (packed == 0) {
-                return;
+
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        float[] smoothRgb = new float[3];
+        boolean found;
+
+        if (solidBlock && face != null) {
+            // Solid face: sample the air block directly in front of the face + 4 tangent neighbors (no wall-bleeding!)
+            int fx = x + face.getStepX();
+            int fy = y + face.getStepY();
+            int fz = z + face.getStepZ();
+            found = sampleSmoothTangentPlane(fx, fy, fz, face, smoothRgb);
+        } else {
+            int own = storage.getLight(x, y, z);
+            if (own != 0) {
+                Rgb4Color.toNormalizedTint(own, smoothRgb);
+                found = true;
+            } else if (face != null) {
+                found = sampleSmoothTangentPlane(x + face.getStepX(), y + face.getStepY(), z + face.getStepZ(), face, smoothRgb);
+            } else {
+                int packed = Rgb4Color.componentMax(
+                        Rgb4Color.componentMax(storage.getLight(x + 1, y, z), storage.getLight(x - 1, y, z)),
+                        Rgb4Color.componentMax(
+                                Rgb4Color.componentMax(storage.getLight(x, y + 1, z), storage.getLight(x, y - 1, z)),
+                                Rgb4Color.componentMax(storage.getLight(x, y, z + 1), storage.getLight(x, y, z - 1))
+                        )
+                );
+                if (packed == 0) {
+                    return;
+                }
+                Rgb4Color.toNormalizedTint(packed, smoothRgb);
+                found = true;
             }
         }
 
-        Rgb4Color.toNormalizedTint(packed, outRgb);
-        // Weight tint by block-light share vs sky-light with user-configurable daytime boost
+        if (!found) {
+            return;
+        }
+
+        // Weight tint by block-light share vs sky-light with strong daylight suppression so sunlit walls stay clean
         LuxAddonConfig cfg = LuxAddonConfig.get();
         float bNorm = blockLight / 15.0f;
         float sNorm = skyLight / 15.0f;
-        float skySuppression = 0.65f * (1.0f - cfg.coloredLightDaytimeBoost);
-        float blockShare = Math.min(1.0f, (bNorm * bNorm) / (bNorm * bNorm + sNorm * sNorm * skySuppression + 0.02f));
-        float mixAmount = Math.min(1.0f, cfg.coloredLightSaturation * blockShare);
+        float skySuppression = 2.60f * (1.0f - cfg.coloredLightDaytimeBoost * 0.72f);
+        float blockShare = Math.min(1.0f, (bNorm * bNorm) / (bNorm * bNorm + sNorm * sNorm * skySuppression + 0.03f));
+        float mixAmount = Math.min(0.88f, cfg.coloredLightSaturation * blockShare);
 
-        outRgb[0] = 1.0f + (outRgb[0] - 1.0f) * mixAmount;
-        outRgb[1] = 1.0f + (outRgb[1] - 1.0f) * mixAmount;
-        outRgb[2] = 1.0f + (outRgb[2] - 1.0f) * mixAmount;
+        outRgb[0] = 1.0f + (smoothRgb[0] - 1.0f) * mixAmount;
+        outRgb[1] = 1.0f + (smoothRgb[1] - 1.0f) * mixAmount;
+        outRgb[2] = 1.0f + (smoothRgb[2] - 1.0f) * mixAmount;
+    }
+
+    private boolean sampleSmoothTangentPlane(int fx, int fy, int fz, Direction face, float[] outRgb) {
+        int center = storage.getLight(fx, fy, fz);
+        float sumR = 0.0f;
+        float sumG = 0.0f;
+        float sumB = 0.0f;
+        float totalW = 0.0f;
+
+        if (center != 0) {
+            Rgb4Color.toNormalizedTint(center, outRgb);
+            sumR += outRgb[0] * 2.5f;
+            sumG += outRgb[1] * 2.5f;
+            sumB += outRgb[2] * 2.5f;
+            totalW += 2.5f;
+        }
+
+        Direction.Axis axis = face.getAxis();
+        for (Direction dir : Direction.values()) {
+            if (dir.getAxis() == axis) {
+                continue;
+            }
+            int n = storage.getLight(fx + dir.getStepX(), fy + dir.getStepY(), fz + dir.getStepZ());
+            if (n != 0) {
+                Rgb4Color.toNormalizedTint(n, outRgb);
+                sumR += outRgb[0];
+                sumG += outRgb[1];
+                sumB += outRgb[2];
+                totalW += 1.0f;
+            }
+        }
+
+        if (totalW <= 0.0f) {
+            return false;
+        }
+        outRgb[0] = sumR / totalW;
+        outRgb[1] = sumG / totalW;
+        outRgb[2] = sumB / totalW;
+        return true;
     }
 
     @FunctionalInterface
@@ -480,21 +559,58 @@ public final class ColoredLightEngine {
         void accept(double wx, double wy, double wz, int rgb4, double distSq);
     }
 
+    private void putEmitter(long packedPos, int emit) {
+        long ck = net.minecraft.world.level.ChunkPos.asLong(BlockPos.getX(packedPos) >> 4, BlockPos.getZ(packedPos) >> 4);
+        Long2IntOpenHashMap bucket = chunkEmitters.computeIfAbsent(ck, k -> new Long2IntOpenHashMap());
+        synchronized (bucket) {
+            bucket.put(packedPos, emit);
+        }
+    }
+
+    private void removeEmitter(long packedPos) {
+        long ck = net.minecraft.world.level.ChunkPos.asLong(BlockPos.getX(packedPos) >> 4, BlockPos.getZ(packedPos) >> 4);
+        Long2IntOpenHashMap bucket = chunkEmitters.get(ck);
+        if (bucket != null) {
+            synchronized (bucket) {
+                bucket.remove(packedPos);
+            }
+        }
+    }
+
     public void collectNearbyEmitters(double camX, double camY, double camZ, double maxDistSq, EmitterConsumer consumer) {
-        if (!isActive() || activeEmitters.isEmpty()) {
+        if (!isActive() || chunkEmitters.isEmpty()) {
             return;
         }
-        for (var entry : activeEmitters.entrySet()) {
-            long packed = entry.getKey();
-            double wx = BlockPos.getX(packed) + 0.5;
-            double wy = BlockPos.getY(packed) + 0.5;
-            double wz = BlockPos.getZ(packed) + 0.5;
-            double dx = wx - camX;
-            double dy = wy - camY;
-            double dz = wz - camZ;
-            double distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq <= maxDistSq) {
-                consumer.accept(wx, wy, wz, entry.getValue(), distSq);
+        double radius = Math.sqrt(maxDistSq);
+        int minCx = ((int) Math.floor(camX - radius)) >> 4;
+        int maxCx = ((int) Math.floor(camX + radius)) >> 4;
+        int minCz = ((int) Math.floor(camZ - radius)) >> 4;
+        int maxCz = ((int) Math.floor(camZ + radius)) >> 4;
+
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                Long2IntOpenHashMap bucket = chunkEmitters.get(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+                if (bucket == null) {
+                    continue;
+                }
+                synchronized (bucket) {
+                    if (bucket.isEmpty()) {
+                        continue;
+                    }
+                    for (Long2IntMap.Entry entry : bucket.long2IntEntrySet()) {
+                        long packed = entry.getLongKey();
+                        double wx = BlockPos.getX(packed) + 0.5;
+                        double wy = BlockPos.getY(packed) + 0.5;
+                        double wz = BlockPos.getZ(packed) + 0.5;
+                        double dx = wx - camX;
+                        double dy = wy - camY;
+                        double dz = wz - camZ;
+                        double distSq = dx * dx + dy * dy + dz * dz;
+                        if (distSq <= maxDistSq) {
+                            consumer.accept(wx, wy, wz, entry.getIntValue(), distSq);
+                        }
+                    }
+                }
             }
         }
     }
@@ -512,13 +628,24 @@ public final class ColoredLightEngine {
     }
 
     public static int packClientBlockTint(BlockAndTintGetter level, BlockPos pos, int packedLight, int abgrColor) {
+        return packClientBlockTint(level, pos, false, null, packedLight, abgrColor);
+    }
+
+    public static int packClientBlockTint(
+            BlockAndTintGetter level,
+            BlockPos pos,
+            boolean solidBlock,
+            Direction face,
+            int packedLight,
+            int abgrColor
+    ) {
         int blockLight = (packedLight >>> 4) & 0xF;
         int skyLight = (packedLight >>> 20) & 0xF;
         if (blockLight <= 0) {
             return abgrColor;
         }
         float[] mul = SCRATCH_RGB.get();
-        INSTANCE.sampleTintMultiplier(level, pos, blockLight, skyLight, mul);
+        INSTANCE.sampleTintMultiplier(level, pos, solidBlock, face, blockLight, skyLight, mul);
         return multiplyAbgrColor(abgrColor, mul[0], mul[1], mul[2]);
     }
 
@@ -553,7 +680,7 @@ public final class ColoredLightEngine {
         synchronized (dirtyLock) {
             dirtySectionsForRender.clear();
         }
-        activeEmitters.clear();
+        chunkEmitters.clear();
         currentLevel = null;
         active = false;
     }

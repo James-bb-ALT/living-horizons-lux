@@ -2,17 +2,30 @@ package dev.lhlux;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.atmosphere.BiomeFogPass;
+import dev.lhlux.clouds.GpuCloudPass;
 import dev.lhlux.coloredlight.ColoredLightEngine;
+import dev.lhlux.coloredlight.ColoredLightVolume;
 import dev.lhlux.coloredlight.GpuDynamicColoredLightPass;
 import dev.lhlux.coloredlight.SpriteColorExtractor;
+import dev.lhlux.compat.EmbeddiumOptionsIntegration;
+import dev.lhlux.compat.ModCompat;
+import dev.lhlux.compat.WindIntegration;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.framegen.FrameGenSystem;
+import dev.lhlux.gpu.LuxOpenClRuntime;
 import dev.lhlux.gui.LuxAddonConfigScreen;
 import dev.lhlux.gui.LuxDebugHud;
+import dev.lhlux.gui.LuxShowcaseRunner;
+import dev.lhlux.particles.AmbientParticleSystem;
+import dev.lhlux.post.ColorGradingPass;
 import dev.lhlux.post.GpuWaterCausticsPass;
 import dev.lhlux.post.SelectiveBloomPass;
 import dev.lhlux.post.SpatialResolutionScaler;
+import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.shadows.CascadedShadowEngine;
+import dev.lhlux.shadows.GpuShadowCompositePass;
+import dev.lhlux.sky.AstroSkyPass;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -75,6 +88,13 @@ public final class LivingHorizonsLuxMod {
 
     private void onClientSetup(FMLClientSetupEvent event) {
         LOGGER.info("Living Horizons: Lux initialized (client-side addon)");
+        if (LuxAddonConfig.get().openClComputeEnabled) {
+            LuxOpenClRuntime cl = LuxOpenClRuntime.get();
+            LOGGER.info("[LH:Lux] GPU Compute status: {}", cl.getStatusSummary());
+        }
+        if (ModCompat.isEmbeddiumLoaded()) {
+            EmbeddiumOptionsIntegration.register();
+        }
     }
 
     private void onRegisterKeys(RegisterKeyMappingsEvent event) {
@@ -101,8 +121,14 @@ public final class LivingHorizonsLuxMod {
                 mc.setScreen(new LuxAddonConfigScreen(mc.screen));
             }
         }
+        LuxShowcaseRunner.tick(mc);
         if (mc.level != null) {
-            ColoredLightEngine.get().tickClient(mc.level);
+            WindIntegration.update(mc);
+            AmbientParticleSystem.get().tick(mc);
+            ColoredLightVolume.get().tickClient(mc.level, FrameMatrixCache.get().cameraPos());
+            if (!ModCompat.isEmbeddiumLoaded()) {
+                ColoredLightEngine.get().tickClient(mc.level);
+            }
         }
     }
 
@@ -143,10 +169,12 @@ public final class LivingHorizonsLuxMod {
 
     public static void onConfigChanged() {
         CascadedShadowEngine.get().onConfigChanged();
+        GpuShadowCompositePass.get().releaseResources();
         ColoredLightEngine.get().onConfigChanged();
         GpuDynamicColoredLightPass.get().onConfigChanged();
         GpuWaterCausticsPass.get().onConfigChanged();
         SelectiveBloomPass.get().onConfigChanged();
+        ColorGradingPass.get().onConfigChanged();
         SpatialResolutionScaler.get().onConfigChanged();
         FrameGenSystem.get().onConfigChanged();
     }
@@ -157,10 +185,16 @@ public final class LivingHorizonsLuxMod {
             return;
         }
         CascadedShadowEngine.get().releaseResources();
+        GpuShadowCompositePass.get().releaseResources();
         ColoredLightEngine.get().reset();
+        ColoredLightVolume.get().releaseResources();
         GpuDynamicColoredLightPass.get().releaseResources();
         GpuWaterCausticsPass.get().releaseResources();
         SelectiveBloomPass.get().releaseResources();
+        ColorGradingPass.get().releaseResources();
+        AstroSkyPass.get().release();
+        GpuCloudPass.get().release();
+        BiomeFogPass.get().release();
         SpatialResolutionScaler.get().releaseResources();
         FrameGenSystem.get().releaseResources();
     }

@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.LivingHorizonsLuxMod;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
+import dev.lhlux.gui.LuxShowcaseRunner;
 import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.render.GlStateGuard;
 import dev.lhlux.render.LuxComputeShader;
@@ -15,6 +16,7 @@ import dev.lhlux.render.PostProcessSwapChain;
 import java.nio.FloatBuffer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -29,6 +31,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL42;
@@ -68,6 +72,14 @@ public final class GpuDynamicColoredLightPass {
     private boolean usingComputePath;
     private boolean loggedComputeFailure;
     private boolean loggedFirstActivePass;
+    private long lastBlockScanTick = Long.MIN_VALUE;
+    private float lastScanX = Float.NaN;
+    private float lastScanY = Float.NaN;
+    private float lastScanZ = Float.NaN;
+    private int cachedBlockCount;
+    private final float[] cachedBlockPos = new float[MAX_COMPUTE_LIGHTS * 3];
+    private final float[] cachedBlockRad = new float[MAX_COMPUTE_LIGHTS];
+    private final float[] cachedBlockCol = new float[MAX_COMPUTE_LIGHTS * 4];
 
     private GpuDynamicColoredLightPass() {
     }
@@ -117,7 +129,13 @@ public final class GpuDynamicColoredLightPass {
         currentGatherCap = tryCompute ? MAX_COMPUTE_LIGHTS : MAX_GL33_LIGHTS;
         double range = tryCompute ? COMPUTE_GATHER_RANGE : GL33_GATHER_RANGE;
 
+        long t0 = System.nanoTime();
         gatherLights(mc, cfg, frame.cameraPos(), partialTick, range * range);
+        if (LuxShowcaseRunner.isEnabled() && activeCount > 0) {
+            LivingHorizonsLuxMod.LOGGER.info(
+                    "[LH:Lux] ColoredLight gather/propagation: lights={}, latency={}us, interval={}",
+                    activeCount, (System.nanoTime() - t0) / 1000L, Math.max(1, cfg.coloredLightRefreshInterval));
+        }
         if (activeCount <= 0) {
             usingComputePath = tryCompute;
             return;
@@ -164,6 +182,11 @@ public final class GpuDynamicColoredLightPass {
 
             GL42.glBindImageTexture(0, outTarget.getColorTextureId(), 0, false, 0, GL15.GL_WRITE_ONLY, GL11.GL_RGBA8);
 
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, main.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
             computeShader.bind();
             computeShader.bindTexture("SceneSampler", 0, main.getColorTextureId());
             computeShader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
@@ -202,14 +225,20 @@ public final class GpuDynamicColoredLightPass {
         int uploadCount = Math.min(activeCount, MAX_GL33_LIGHTS);
         try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
             TextureTarget sceneCopy = swapChain.getOrCreate("dl_scene_copy", w, h, false, GL11.GL_LINEAR);
+            TextureTarget out = swapChain.getOrCreate("dl_frag_out", w, h, false, GL11.GL_LINEAR);
             PostProcessSwapChain.blitColor(main.frameBufferId, w, h, sceneCopy.frameBufferId, w, h, false);
 
-            main.bindWrite(true);
+            out.bindWrite(true);
             GlStateManager._colorMask(true, true, true, true);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
+
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, main.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
 
             fragmentShader.bind();
             fragmentShader.bindTexture("SceneSampler", 0, sceneCopy.getColorTextureId());
@@ -223,6 +252,8 @@ public final class GpuDynamicColoredLightPass {
             fragmentShader.setFloat("DaylightFactor", frame.daylightFactor());
             fragmentShader.setFloat("DaytimeBoost", cfg.coloredLightDaytimeBoost);
             PostProcessSwapChain.drawFullscreenQuad();
+            PostProcessSwapChain.blitColor(out.frameBufferId, w, h, main.frameBufferId, w, h, false);
+            main.bindWrite(true);
         } catch (Throwable ignored) {
         }
     }
@@ -241,9 +272,10 @@ public final class GpuDynamicColoredLightPass {
         activeCount = 0;
         float radiusScale = cfg.coloredLightRadiusScale;
 
-        // 1. Local player handheld lights (highest priority)
+        // 1. Local player handheld lights (handled inline in terrain shader when 3D Light Volume is active)
+        boolean volumeActive = ColoredLightVolume.get().isActive();
         LocalPlayer localPlayer = mc.player;
-        if (cfg.handheldColoredLight && localPlayer != null) {
+        if (!volumeActive && cfg.handheldColoredLight && localPlayer != null) {
             addPlayerHeldLights(localPlayer, cam, partialTick, radiusScale, true);
         }
 
@@ -310,19 +342,98 @@ public final class GpuDynamicColoredLightPass {
             }
         }
 
-        // 3. Nearby placed colored emitters for instant smooth per-pixel radius pools & 0ms updates
-        ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
-            int level = Rgb4Color.maxComponent(rgb4);
-            if (level <= 0) {
-                return;
+        // 3. Cached nearby emissive block scan: only re-scan world when tick interval elapses or camera moves > 0.75 blocks
+        long gameTime = mc.level.getGameTime();
+        long minTicks = Math.max(2L, cfg.coloredLightRefreshInterval * 2L);
+        float mvX = Float.isNaN(lastScanX) ? 999.0f : (cam.x - lastScanX);
+        float mvY = Float.isNaN(lastScanY) ? 999.0f : (cam.y - lastScanY);
+        float mvZ = Float.isNaN(lastScanZ) ? 999.0f : (cam.z - lastScanZ);
+        boolean movedFar = (mvX * mvX + mvY * mvY + mvZ * mvZ) > (0.75f * 0.75f);
+        boolean tickDue = (lastBlockScanTick == Long.MIN_VALUE) || ((gameTime - lastBlockScanTick) >= minTicks);
+
+        if (tickDue || movedFar) {
+            lastBlockScanTick = gameTime;
+            lastScanX = cam.x;
+            lastScanY = cam.y;
+            lastScanZ = cam.z;
+            cachedBlockCount = 0;
+
+            int cbx = (int) Math.floor(cam.x);
+            int cby = (int) Math.floor(cam.y);
+            int cbz = (int) Math.floor(cam.z);
+            for (BlockPos bp : BlockPos.betweenClosed(cbx - 6, cby - 3, cbz - 6, cbx + 6, cby + 4, cbz + 6)) {
+                var state = mc.level.getBlockState(bp);
+                int emission = state.getLightEmission();
+                if (emission <= 0) {
+                    continue;
+                }
+                String key = state.getBlock().getDescriptionId();
+                float r = 1.0f, g = 0.72f, b = 0.35f;
+                float radius = (3.8f + emission * 0.42f) * radiusScale;
+                float intensity = (emission / 15.0f) * 1.15f;
+                if (key.contains("soul")) {
+                    r = 0.16f; g = 0.85f; b = 1.0f;
+                } else if (key.contains("sea_lantern")) {
+                    r = 0.32f; g = 1.0f; b = 0.90f;
+                } else if (key.contains("shroomlight") || key.contains("lava") || key.contains("magma") || key.contains("jack_o_lantern")) {
+                    r = 1.0f; g = 0.48f; b = 0.12f;
+                } else if (key.contains("amethyst") || key.contains("crying_obsidian") || key.contains("respawn")) {
+                    r = 0.78f; g = 0.25f; b = 1.0f;
+                } else if (key.contains("redstone")) {
+                    r = 1.0f; g = 0.18f; b = 0.16f;
+                } else if (key.contains("end_rod") || key.contains("beacon")) {
+                    r = 0.92f; g = 0.96f; b = 1.0f;
+                } else {
+                    int rgb4 = LightColorRegistry.getEmissionRgb4(state, mc.level, bp);
+                    if (rgb4 != 0) {
+                        int peak = Math.max(1, Rgb4Color.maxComponent(rgb4));
+                        r = Rgb4Color.red(rgb4) / (float) peak;
+                        g = Rgb4Color.green(rgb4) / (float) peak;
+                        b = Rgb4Color.blue(rgb4) / (float) peak;
+                    }
+                }
+                if (cachedBlockCount < MAX_COMPUTE_LIGHTS) {
+                    int i3 = cachedBlockCount * 3;
+                    int i4 = cachedBlockCount * 4;
+                    cachedBlockPos[i3] = bp.getX() + 0.5f;
+                    cachedBlockPos[i3 + 1] = bp.getY() + 0.5f;
+                    cachedBlockPos[i3 + 2] = bp.getZ() + 0.5f;
+                    cachedBlockRad[cachedBlockCount] = radius;
+                    cachedBlockCol[i4] = r;
+                    cachedBlockCol[i4 + 1] = g;
+                    cachedBlockCol[i4 + 2] = b;
+                    cachedBlockCol[i4 + 3] = intensity;
+                    cachedBlockCount++;
+                }
             }
-            float r = Rgb4Color.red(rgb4) / (float) level;
-            float g = Rgb4Color.green(rgb4) / (float) level;
-            float b = Rgb4Color.blue(rgb4) / (float) level;
-            float radius = (3.0f + level * 0.65f) * radiusScale;
-            float intensity = (level / 15.0f) * 0.85f;
-            insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
-        });
+        }
+
+        for (int i = 0; i < cachedBlockCount; i++) {
+            int i3 = i * 3;
+            int i4 = i * 4;
+            double lx = cachedBlockPos[i3] - cam.x;
+            double ly = cachedBlockPos[i3 + 1] - cam.y;
+            double lz = cachedBlockPos[i3 + 2] - cam.z;
+            insertLight(lx, ly, lz, cachedBlockRad[i],
+                    cachedBlockCol[i4], cachedBlockCol[i4 + 1], cachedBlockCol[i4 + 2], cachedBlockCol[i4 + 3],
+                    lx * lx + ly * ly + lz * lz);
+        }
+
+        if (!volumeActive) {
+            // 4. Extra engine emitters outside 6-block box
+            ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
+                int level = Rgb4Color.maxComponent(rgb4);
+                if (level <= 0) {
+                    return;
+                }
+                float r = Rgb4Color.red(rgb4) / (float) level;
+                float g = Rgb4Color.green(rgb4) / (float) level;
+                float b = Rgb4Color.blue(rgb4) / (float) level;
+                float radius = (2.2f + level * 0.40f) * radiusScale;
+                float intensity = (level / 15.0f) * 0.22f;
+                insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
+            });
+        }
     }
 
     private void addPlayerHeldLights(Player player, Vector3f cam, float partialTick, float radiusScale, boolean isLocal) {

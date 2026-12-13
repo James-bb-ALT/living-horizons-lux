@@ -29,7 +29,10 @@ void main() {
         bool inBounds = destUv.x >= -0.02 && destUv.x <= 1.02
                      && destUv.y >= -0.02 && destUv.y <= 1.02
                      && destDepth >= 0.0 && destDepth <= 1.0
-                     && length(delta) <= 0.35;
+                     && length(delta) <= 0.16;
+        if (depth < 0.72 && length(delta) > 0.02) {
+            inBounds = false;
+        }
         valid = inBounds ? 1.0 : 0.0;
     }
 

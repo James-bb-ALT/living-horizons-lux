@@ -6,7 +6,8 @@ package dev.lhlux.post;
 public enum UpscalerMode {
     TEMPORAL_TAAU("TAAU (FSR2-Style)"),
     NIS_FSR1("NIS / FSR1"),
-    LSR_CAS("LSR (CAS)");
+    LSR_CAS("LSR (CAS)"),
+    NATIVE_DLSS_FSR("Native DLSS / FSR (DLL)");
 
     private final String label;
 

@@ -70,7 +70,7 @@ public final class EntityShadowPass {
                 if (entity == null || !entity.isAlive() || entity.isInvisible()) {
                     continue;
                 }
-                if (entity == camera.getEntity() && !camera.isDetached()) {
+                if (entity == camera.getEntity() && !cfg.playerSelfShadowEnabled && !camera.isDetached()) {
                     continue;
                 }
                 // Fauna Engine entities render via GPU Transform Feedback / deferred batches that are flushed on AFTER_ENTITIES

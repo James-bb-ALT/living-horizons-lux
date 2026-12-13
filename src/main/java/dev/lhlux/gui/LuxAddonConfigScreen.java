@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component;
 public final class LuxAddonConfigScreen extends Screen {
     private enum Tab {
         COLORED_LIGHT("screen.livinghorizons_lux.tab.colored_light"),
+        CLOUDS_SKY("screen.livinghorizons_lux.tab.clouds_sky"),
         VISUALS("screen.livinghorizons_lux.tab.visuals"),
         PERFORMANCE("screen.livinghorizons_lux.tab.performance"),
         COMPAT("screen.livinghorizons_lux.tab.compat"),
@@ -94,6 +95,86 @@ public final class LuxAddonConfigScreen extends Screen {
         int rightX = width / 2 + 4;
 
         switch (currentTab) {
+            case CLOUDS_SKY -> {
+                if (twoCol) {
+                    addSection(leftX, y, Component.translatable("screen.livinghorizons_lux.section.clouds"), 0xA8E0FF, false);
+                    addSection(rightX, y, Component.translatable("screen.livinghorizons_lux.section.cloud_decks"), 0xC8F0FF, false);
+                    int ly = y + 13;
+                    int ry = y + 13;
+                    addRenderableWidget(Button.builder(
+                            Component.translatable("option.livinghorizons_lux.cloudStyle")
+                                    .append(": " + cfg.getCloudStyleEnum().name()),
+                            b -> {
+                                cfg.cloudStyle = cfg.getCloudStyleEnum().next().getId();
+                                LivingHorizonsLuxMod.onConfigChanged();
+                                init();
+                            }
+                    ).bounds(leftX, ly, halfW, 20).build());
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.cumulusEnabled", cfg.cumulusEnabled, v -> cfg.cumulusEnabled = v);
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudResolutionScale", 0.25f, 1.0f, cfg.cloudResolutionScale,
+                            v -> cfg.cloudResolutionScale = v, v -> Math.round(v * 100) + "%");
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.cumulusDensity", 0.0f, 2.0f, cfg.cumulusDensity,
+                            v -> cfg.cumulusDensity = v, v -> Math.round(v * 100) + "%");
+                    ly += row; ry += row;
+                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.cloudVolumetricEnabled", cfg.cloudVolumetricEnabled, v -> cfg.cloudVolumetricEnabled = v);
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.stratusEnabled", cfg.stratusEnabled, v -> cfg.stratusEnabled = v);
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudQualitySteps", 6.0f, 32.0f, cfg.cloudQualitySteps,
+                            v -> cfg.cloudQualitySteps = Math.round(v), v -> Math.round(v) + "x");
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.stratusDensity", 0.0f, 2.0f, cfg.stratusDensity,
+                            v -> cfg.stratusDensity = v, v -> Math.round(v * 100) + "%");
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudDensity", 0.1f, 2.0f, cfg.cloudDensity,
+                            v -> cfg.cloudDensity = v, v -> Math.round(v * 100) + "%");
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.cirrusEnabled", cfg.cirrusEnabled, v -> cfg.cirrusEnabled = v);
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudDepth", 0.2f, 3.0f, cfg.cloudDepth,
+                            v -> cfg.cloudDepth = v, v -> String.format("%.2fx", v));
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.cirrusDensity", 0.0f, 2.0f, cfg.cirrusDensity,
+                            v -> cfg.cirrusDensity = v, v -> Math.round(v * 100) + "%");
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudLayers", 1.0f, 6.0f, cfg.cloudLayers,
+                            v -> cfg.cloudLayers = Math.round(v), v -> String.valueOf(Math.round(v)));
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.biomeFogEnabled", cfg.biomeFogEnabled, v -> cfg.biomeFogEnabled = v);
+                    ly += row; ry += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudCoverage", 0.1f, 1.0f, cfg.cloudCoverage,
+                            v -> cfg.cloudCoverage = v, v -> Math.round(v * 100) + "%");
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.astroSkyEnabled", cfg.astroSkyEnabled, v -> cfg.astroSkyEnabled = v);
+                    ly += row; ry += row;
+                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.ambientParticlesEnabled", cfg.ambientParticlesEnabled, v -> cfg.ambientParticlesEnabled = v);
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.ambientParticleDensity", 0.1f, 2.5f, cfg.ambientParticleDensity,
+                            v -> cfg.ambientParticleDensity = v, v -> Math.round(v * 100) + "%");
+                } else {
+                    int cy = y;
+                    addRenderableWidget(Button.builder(
+                            Component.translatable("option.livinghorizons_lux.cloudStyle")
+                                    .append(": " + cfg.getCloudStyleEnum().name()),
+                            b -> {
+                                cfg.cloudStyle = cfg.getCloudStyleEnum().next().getId();
+                                LivingHorizonsLuxMod.onConfigChanged();
+                                init();
+                            }
+                    ).bounds(x, cy, colW, 20).build());
+                    cy += row;
+                    addSlider(x, cy, colW, "option.livinghorizons_lux.cloudResolutionScale", 0.25f, 1.0f, cfg.cloudResolutionScale,
+                            v -> cfg.cloudResolutionScale = v, v -> Math.round(v * 100) + "%");
+                    cy += row;
+                    addToggle(x, cy, colW, "option.livinghorizons_lux.cloudVolumetricEnabled", cfg.cloudVolumetricEnabled, v -> cfg.cloudVolumetricEnabled = v);
+                    cy += row;
+                    addSlider(x, cy, colW, "option.livinghorizons_lux.cloudQualitySteps", 6.0f, 32.0f, cfg.cloudQualitySteps,
+                            v -> cfg.cloudQualitySteps = Math.round(v), v -> Math.round(v) + "x");
+                    cy += row;
+                    addSlider(x, cy, colW, "option.livinghorizons_lux.cloudDensity", 0.1f, 2.0f, cfg.cloudDensity,
+                            v -> cfg.cloudDensity = v, v -> Math.round(v * 100) + "%");
+                    cy += row;
+                    addToggle(x, cy, colW, "option.livinghorizons_lux.biomeFogEnabled", cfg.biomeFogEnabled, v -> cfg.biomeFogEnabled = v);
+                    cy += row;
+                    addToggle(x, cy, colW, "option.livinghorizons_lux.astroSkyEnabled", cfg.astroSkyEnabled, v -> cfg.astroSkyEnabled = v);
+                    cy += row;
+                    addToggle(x, cy, colW, "option.livinghorizons_lux.ambientParticlesEnabled", cfg.ambientParticlesEnabled, v -> cfg.ambientParticlesEnabled = v);
+                }
+            }
             case COLORED_LIGHT -> {
                 if (twoCol) {
                     addSection(leftX, y, Component.translatable("screen.livinghorizons_lux.section.cl_engine"), 0xFFE0A8, false);
@@ -118,7 +199,9 @@ public final class LuxAddonConfigScreen extends Screen {
                     addToggle(leftX, cy, halfW, "option.livinghorizons_lux.entityItemColoredLights", cfg.entityItemColoredLights, v -> cfg.entityItemColoredLights = v);
                     addToggle(rightX, cy, halfW, "option.livinghorizons_lux.stainedGlassFiltering", cfg.stainedGlassFiltering, v -> cfg.stainedGlassFiltering = v);
                     cy += row;
-                    addToggle(width / 2 - halfW / 2, cy, halfW, "option.livinghorizons_lux.autoModdedEmitterColors", cfg.autoModdedEmitterColors, v -> cfg.autoModdedEmitterColors = v);
+                    addToggle(leftX, cy, halfW, "option.livinghorizons_lux.autoModdedEmitterColors", cfg.autoModdedEmitterColors, v -> cfg.autoModdedEmitterColors = v);
+                    addSlider(rightX, cy, halfW, "option.livinghorizons_lux.coloredLightRefreshInterval", 1.0f, 8.0f, cfg.coloredLightRefreshInterval,
+                            v -> cfg.coloredLightRefreshInterval = Math.round(v), v -> Math.round(v) + "t");
                 } else {
                     addToggle(x, y, colW, "option.livinghorizons_lux.coloredLightEnabled", cfg.coloredLightEnabled, v -> cfg.coloredLightEnabled = v);
                     y += row;
@@ -142,7 +225,7 @@ public final class LuxAddonConfigScreen extends Screen {
             case VISUALS -> {
                 if (twoCol) {
                     addSection(leftX, y, Component.translatable("screen.livinghorizons_lux.section.water_lh"), 0x8CD8FF, false);
-                    addSection(rightX, y, Component.translatable("screen.livinghorizons_lux.section.shine_post"), 0xFFE0A8, false);
+                    addSection(rightX, y, Component.translatable("screen.livinghorizons_lux.section.color_grade"), 0xFFE0A8, false);
                     int ly = y + 13;
                     int ry = y + 13;
                     addToggle(leftX, ly, halfW, "option.livinghorizons_lux.waterSunGlitterEnabled", cfg.waterSunGlitterEnabled, v -> cfg.waterSunGlitterEnabled = v);
@@ -150,24 +233,41 @@ public final class LuxAddonConfigScreen extends Screen {
                     addToggle(leftX, ly, halfW, "option.livinghorizons_lux.waterMoonGlitterEnabled", cfg.waterMoonGlitterEnabled, v -> cfg.waterMoonGlitterEnabled = v);
                     ly += row;
                     addToggle(leftX, ly, halfW, "option.livinghorizons_lux.waterCausticsEnabled", cfg.waterCausticsEnabled, v -> cfg.waterCausticsEnabled = v);
-                    ly += row + 6;
-                    addSection(leftX, ly, Component.translatable("screen.livinghorizons_lux.section.aa"), 0xD0D8FF, false);
-                    ly += 13;
-                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.rgssAntialiasingEnabled",
-                            cfg.rgssAntialiasingEnabled, v -> cfg.rgssAntialiasingEnabled = v);
-
-                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.bloomEnabled", cfg.bloomEnabled, v -> cfg.bloomEnabled = v);
-                    ry += row;
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.bloomStrength", 0.0f, 1.4f, cfg.bloomStrength,
+                    ly += row;
+                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.bloomEnabled", cfg.bloomEnabled, v -> cfg.bloomEnabled = v);
+                    ly += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.bloomStrength", 0.0f, 1.4f, cfg.bloomStrength,
                             v -> cfg.bloomStrength = v, v -> Math.round(v * 100) + "%");
-                    ry += row;
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.bloomThreshold", 0.2f, 1.2f, cfg.bloomThreshold,
+                    ly += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.bloomThreshold", 0.2f, 1.2f, cfg.bloomThreshold,
                             v -> cfg.bloomThreshold = v, v -> String.format("%.2f", v));
+                    ly += row;
+                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.rimLightingEnabled", cfg.rimLightingEnabled, v -> cfg.rimLightingEnabled = v);
+                    ly += row;
+                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.rgssAntialiasingEnabled", cfg.rgssAntialiasingEnabled, v -> cfg.rgssAntialiasingEnabled = v);
+
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.colorGradingEnabled", cfg.colorGradingEnabled, v -> cfg.colorGradingEnabled = v);
                     ry += row;
-                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.rimLightingEnabled", cfg.rimLightingEnabled, v -> cfg.rimLightingEnabled = v);
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeExposure", 0.50f, 2.00f, cfg.gradeExposure,
+                            v -> cfg.gradeExposure = v, v -> String.format("%.2f", v));
                     ry += row;
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.rimLightingStrength", 0.0f, 0.8f, cfg.rimLightingStrength,
-                            v -> cfg.rimLightingStrength = v, v -> Math.round(v * 100) + "%");
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeContrast", 0.50f, 1.60f, cfg.gradeContrast,
+                            v -> cfg.gradeContrast = v, v -> Math.round(v * 100) + "%");
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeSaturation", 0.00f, 1.80f, cfg.gradeSaturation,
+                            v -> cfg.gradeSaturation = v, v -> Math.round(v * 100) + "%");
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeVibrance", -0.50f, 1.00f, cfg.gradeVibrance,
+                            v -> cfg.gradeVibrance = v, v -> Math.round(v * 100) + "%");
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeTemperature", -0.50f, 0.50f, cfg.gradeTemperature,
+                            v -> cfg.gradeTemperature = v, v -> String.format("%+.2f", v));
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeTint", -0.50f, 0.50f, cfg.gradeTint,
+                            v -> cfg.gradeTint = v, v -> String.format("%+.2f", v));
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gradeGamma", 0.70f, 1.50f, cfg.gradeGamma,
+                            v -> cfg.gradeGamma = v, v -> String.format("%.2f", v));
                 } else {
                     addToggle(x, y, colW, "option.livinghorizons_lux.waterSunGlitterEnabled", cfg.waterSunGlitterEnabled, v -> cfg.waterSunGlitterEnabled = v);
                     y += row;
@@ -262,7 +362,7 @@ public final class LuxAddonConfigScreen extends Screen {
                     addToggle(leftX, ly, halfW, "option.livinghorizons_lux.csmEnabled", cfg.csmEnabled, v -> cfg.csmEnabled = v);
                     ly += row;
                     addCycleInt(leftX, ly, halfW, "option.livinghorizons_lux.shadowResolution",
-                            new int[]{1024, 1536, 2048}, cfg.shadowResolution, v -> cfg.shadowResolution = v);
+                            new int[]{1024, 1536, 2048, 3072, 4096}, cfg.shadowResolution, v -> cfg.shadowResolution = v);
                     ly += row;
                     addSlider(leftX, ly, halfW, "option.livinghorizons_lux.nearCascadeDistance", 24f, 96f, cfg.nearCascadeDistance,
                             v -> cfg.nearCascadeDistance = Math.round(v), v -> Math.round(v) + "m");
@@ -276,13 +376,27 @@ public final class LuxAddonConfigScreen extends Screen {
                     addSlider(leftX, ly, halfW, "option.livinghorizons_lux.shadowStrength", 0.1f, 1.0f, cfg.shadowStrength,
                             v -> cfg.shadowStrength = v, v -> Math.round(v * 100) + "%");
                     ly += row;
-                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.entityShadowsEnabled", cfg.entityShadowsEnabled, v -> cfg.entityShadowsEnabled = v);
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.shadowBias", 0.2f, 3.0f, cfg.shadowBias,
+                            v -> cfg.shadowBias = v, v -> String.format("%.2fx", v));
+                    ly += row;
+                    addSlider(leftX, ly, halfW, "option.livinghorizons_lux.shadowNormalBias", 0.0f, 0.25f, cfg.shadowNormalBias,
+                            v -> cfg.shadowNormalBias = v, v -> String.format("%.2f", v));
 
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.entityShadowsEnabled", cfg.entityShadowsEnabled, v -> cfg.entityShadowsEnabled = v);
+                    ry += row;
+                    addToggle(rightX, ry, halfW, "option.livinghorizons_lux.playerSelfShadowEnabled", cfg.playerSelfShadowEnabled, v -> cfg.playerSelfShadowEnabled = v);
+                    ry += row;
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.shadowSoftness", 0.5f, 2.5f, cfg.shadowSoftness,
+                            v -> cfg.shadowSoftness = v, v -> String.format("%.2fx", v));
+                    ry += row;
+                    addCycleInt(rightX, ry, halfW, "option.livinghorizons_lux.farCascadeUpdateInterval",
+                            new int[]{1, 2, 3, 4, 6}, cfg.farCascadeUpdateInterval, v -> cfg.farCascadeUpdateInterval = v);
+                    ry += row;
                     addToggle(rightX, ry, halfW, "option.livinghorizons_lux.gpuWaterCausticsEnabled", cfg.gpuWaterCausticsEnabled, v -> cfg.gpuWaterCausticsEnabled = v);
                     ry += row;
                     addSlider(rightX, ry, halfW, "option.livinghorizons_lux.gpuWaterCausticsStrength", 0.0f, 1.5f, cfg.gpuWaterCausticsStrength,
                             v -> cfg.gpuWaterCausticsStrength = v, v -> Math.round(v * 100) + "%");
-                    ry += row + 6;
+                    ry += row;
                     addRenderableWidget(Button.builder(
                             Component.translatable("option.livinghorizons_lux.frameGenMode")
                                     .append(": " + cfg.frameGenMode.label()),
@@ -295,9 +409,6 @@ public final class LuxAddonConfigScreen extends Screen {
                     ry += row;
                     addSlider(rightX, ry, halfW, "option.livinghorizons_lux.frameGenTargetFps", 30f, 240f, cfg.frameGenTargetFps,
                             v -> cfg.frameGenTargetFps = Math.round(v), v -> Math.round(v) + " FPS");
-                    ry += row;
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.frameGenMaxCameraSnapDegrees", 5f, 45f, cfg.frameGenMaxCameraSnapDegrees,
-                            v -> cfg.frameGenMaxCameraSnapDegrees = Math.round(v), v -> Math.round(v) + " deg");
                 } else {
                     addToggle(x, ey, colW, "option.livinghorizons_lux.csmEnabled", cfg.csmEnabled, v -> cfg.csmEnabled = v);
                     ey += row;

@@ -126,6 +126,13 @@ public final class LuxShaderProgram {
         }
     }
 
+    public void setVec4(String uniform, float x, float y, float z, float w) {
+        int loc = uniformLocation(uniform);
+        if (loc >= 0) {
+            GL20.glUniform4f(loc, x, y, z, w);
+        }
+    }
+
     public void setMat4(String uniform, Matrix4f mat) {
         int loc = uniformLocation(uniform);
         if (loc >= 0) {

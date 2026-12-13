@@ -15,8 +15,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 
 /**
  * 100% GPU underwater/shallow-river caustic pass so Living Horizons' CPU ShadowVolume can be retired
@@ -83,18 +86,22 @@ public final class GpuWaterCausticsPass {
         int w = main.width;
         int h = main.height;
         try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
-            TextureTarget sceneCopy = swapChain.getOrCreate("caustics_scene_copy", w, h, false, GL11.GL_LINEAR);
-            PostProcessSwapChain.blitColor(main.frameBufferId, w, h, sceneCopy.frameBufferId, w, h, false);
+            TextureTarget out = swapChain.getOrCreate("caustics_out", w, h, false, GL11.GL_LINEAR);
 
-            main.bindWrite(true);
+            out.bindWrite(true);
             GlStateManager._colorMask(true, true, true, true);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
 
+            GL13.glActiveTexture(GL13.GL_TEXTURE1);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, main.getDepthTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+
             shader.bind();
-            shader.bindTexture("SceneSampler", 0, sceneCopy.getColorTextureId());
+            shader.bindTexture("SceneSampler", 0, main.getColorTextureId());
             shader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
             shader.setMat4("InvViewProj", frame.inverseViewProjection());
             shader.setVec3("CameraPos", camPos.x, camPos.y, camPos.z);
@@ -107,6 +114,8 @@ public final class GpuWaterCausticsPass {
             shader.setFloat("CausticStrength", cfg.gpuWaterCausticsStrength);
             shader.setInt("CameraUnderwater", underwater ? 1 : 0);
             PostProcessSwapChain.drawFullscreenQuad();
+            PostProcessSwapChain.blitColor(out.frameBufferId, w, h, main.frameBufferId, w, h, false);
+            main.bindWrite(true);
             active = true;
         } catch (Throwable ignored) {
             active = false;
@@ -114,15 +123,28 @@ public final class GpuWaterCausticsPass {
     }
 
     private static float findWaterLevel(Minecraft mc, Vector3f camPos, boolean underwater) {
-        if (underwater && mc.level != null) {
+        if (mc.level != null) {
             int bx = (int) Math.floor(camPos.x);
             int bz = (int) Math.floor(camPos.z);
             int startY = (int) Math.floor(camPos.y);
             BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-            for (int dy = 0; dy <= 8; dy++) {
-                mpos.set(bx, startY + dy, bz);
-                if (!mc.level.getFluidState(mpos).is(FluidTags.WATER)) {
-                    return (startY + dy - 1) + 0.88f;
+            if (underwater) {
+                for (int dy = 0; dy <= 10; dy++) {
+                    mpos.set(bx, startY + dy, bz);
+                    if (!mc.level.getFluidState(mpos).is(FluidTags.WATER)) {
+                        return (startY + dy - 1) + 0.88f;
+                    }
+                }
+            } else if (mc.hitResult != null && mc.hitResult.getLocation() != null) {
+                Vec3 hit = mc.hitResult.getLocation();
+                int hx = (int) Math.floor(hit.x);
+                int hy = (int) Math.floor(hit.y);
+                int hz = (int) Math.floor(hit.z);
+                for (int dy = 1; dy >= -1; dy--) {
+                    mpos.set(hx, hy + dy, hz);
+                    if (mc.level.getFluidState(mpos).is(FluidTags.WATER)) {
+                        return (hy + dy) + 0.88f;
+                    }
                 }
             }
         }
