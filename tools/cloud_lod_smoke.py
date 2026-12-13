@@ -68,6 +68,32 @@ for style in (1, 4, 5):
     assert render(CloudDensity=1)[3::4] != full
     assert render(QualitySteps=6) != render(QualitySteps=32)
 
+# Isolate each altitude. Moving the sampling field must equal displacing the
+# camera horizontally by the layer's own speed, without a change in shape.
+bands = ("CumulusParams", "StratusParams", "CirrusParams")
+params.update(CloudLayers=3, CloudCoverage=0.65, CloudDensity=1, QualitySteps=16)
+for style in (4, 5):
+    params["CloudStyle"] = style
+    for i, name in enumerate(bands):
+        settings = {key: (int(key == name), 1) for key in bands}
+        dx = 28 / (1 + 0.8 * i)
+        shifted = render(CloudDrift=(28, 0), **settings)
+        expected = render(CloudDrift=(0, 0), CameraPos=(dx, 80, 0), **settings)
+        assert shifted == expected and any(shifted), (style, name)
+
+# A fully occupied slab has no internal wall. Sample the underside every
+# quarter block across eight columns. A cell transition must not cause a seam.
+source = (root / "clouds_gpu.fsh").read_text(encoding="utf8")
+source = source.replace("return fbm2(cell * 0.11 + vec2(3.7, 1.9)) >= 1.0 - coverage * 0.72;", "return true;")
+slab = ctx.program(vertex_shader=vs, fragment_shader=source)
+for style in (4, 5):
+    params.update(CloudStyle=style, CloudLayers=1, SunDir=(0.8,0.6,0),
+                  InvViewProj=(0.375,0,0,0, 0,0,0.1,0, 0,1,0,0, 0,0,0,1))
+    strip = draw(slab, (576,1), **params)[0::4]
+    jump = max(abs(a-b) for a,b in zip(strip,strip[1:]))
+    print("Style", style, "largest adjacent red-channel step", jump)
+    assert min(strip) > 0 and jump <= 2
+
 # Both depth paths should fog the same point 160 blocks in front of the camera.
 p = program("biome_fog_gpu.fsh")
 scene = depth(0, 0)

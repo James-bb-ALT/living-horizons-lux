@@ -8,8 +8,7 @@ uniform mat4 DhInvViewProj;
 uniform int HasDhDepth;
 uniform vec3 CameraPos;
 uniform vec3 SunDir;
-uniform vec2 WindDir;
-uniform float Time;
+uniform vec2 CloudDrift; // integrated displacement in blocks
 uniform float RainStrength;
 uniform float DayFactor;
 uniform int CloudStyle;          // 1=CIRRUS_FLAT, 2=VOLUMETRIC_DEPTH, 3=HYBRID, 4=BLOCKY_VOXEL, 5=BLOCKY_ROUNDED
@@ -19,7 +18,6 @@ uniform int CloudLayers;         // 1..6 layers
 uniform float CloudDensity;      // 0.1..2.0
 uniform float CloudDepth;        // 0.2..3.0
 uniform float CloudCoverage;     // 0.1..1.0
-uniform float CloudSpeed;        // 0.0..3.0
 uniform float CloudHeight;       // 96..320
 uniform float SunScattering;     // 0.0..2.0
 uniform vec2 CumulusParams;      // x=enabled (0/1), y=density
@@ -112,9 +110,10 @@ float fbm3(vec3 p) {
 float sampleVolumetricDensity(vec3 pos, vec2 drift, float coverage, float baseY, float topY) {
     float hNorm = clamp((pos.y - baseY) / max(topY - baseY, 1.0), 0.0, 1.0);
     float heightEnvelope = smoothstep(0.0, 0.22, hNorm) * (1.0 - smoothstep(0.55, 1.0, hNorm));
-    vec3 q = pos * vec3(0.0042, 0.0068, 0.0042) + vec3(drift.x * 0.0011, 0.0, drift.y * 0.0011);
+    pos.xz += drift;
+    vec3 q = pos * vec3(0.0042, 0.0068, 0.0042);
     float baseShape = fbm3(q);
-    float cellular = worley2(pos.xz * 0.0065 + drift * 0.0012) * 0.30;
+    float cellular = worley2(pos.xz * 0.0065) * 0.30;
     float erosion = fbm3(q * 2.8 + vec3(3.1, 7.4, 1.9)) * 0.25;
     float d = baseShape * 0.78 + cellular - erosion;
     float threshold = 0.88 - coverage * 0.72;
@@ -200,7 +199,6 @@ void main() {
     vec3 shadowCol = mix(vec3(0.38, 0.46, 0.60), vec3(0.28, 0.32, 0.40), RainStrength) * (0.25 + 0.75 * DayFactor);
     shadowCol = mix(shadowCol, vec3(0.50, 0.30, 0.28), sunsetFactor * 0.55);
 
-    vec2 wind = WindDir * (mod(Time, 10000.0) * 0.45 * CloudSpeed);
     float horizonFade = smoothstep(0.02, 0.16, abs(rayDir.y));
     float coverageBoost = clamp(CloudCoverage + RainStrength * 0.25, 0.1, 0.98);
     bool lookingDown = (rayDir.y < 0.0);
@@ -219,7 +217,9 @@ void main() {
         vec2 settings = band == 0 ? CumulusParams : (band == 1 ? StratusParams : CirrusParams);
         if (settings.x < 0.5 || settings.y <= 0.0) continue;
         float baseY = CloudHeight + float(layerIdx) * spacing;
-        vec2 drift = wind * (1.0 + 0.13 * float(layerIdx)) + vec2(413.0, -839.0) * float(layerIdx);
+        // Keep layer seeds independent of movement and use world units in every style.
+        vec2 drift = CloudDrift / (1.0 + 0.8 * float(layerIdx));
+        vec2 seed = vec2(413.0, -839.0) * float(layerIdx);
         float densMul = CloudDensity * settings.y / sqrt(float(count));
         // Exact grid traversal: one surface intersection, independent of sample count.
         if (blockStyle) {
@@ -228,7 +228,7 @@ void main() {
             float top = (baseY + thickness - CameraPos.y) / rayDir.y;
             float start = max(0.0, min(bottom, top));
             float end = min(maxDist, max(bottom, top));
-            vec2 origin = CameraPos.xz + drift * 2.5;
+            vec2 origin = CameraPos.xz + drift + seed * 2.5;
             vec2 cell = floor((origin + rayDir.xz * start) / 18.0);
             vec2 stride = sign(rayDir.xz);
             vec2 delta = 18.0 / max(abs(rayDir.xz), vec2(1e-8));
@@ -257,16 +257,18 @@ void main() {
                     }
                     if (enter < leave) {
                         float shade = 0.53 + 0.31 * normal.y + 0.16 * max(dot(normal, sun), 0.0);
-                        // Sample neighboring columns along the sun direction for soft self-shadowing.
-                        int taps = 1 + (QualitySteps - 6) / 5;
-                        float occlusion = 0.0;
+                        // Sample a continuous field across the whole face. Excluding the
+                        // current voxel from each probe created a repeating grid on flat bases.
                         vec2 hit = origin + rayDir.xz * (start + enter);
+                        float occlusion = 0.0;
+                        int taps = 1 + (QualitySteps - 6) / 5;
                         for (int q = 0; q < taps; ++q) {
                             vec2 probe = hit + sun.xz * (float(q) + 0.5) * thickness * 2.0 / float(taps);
-                            vec2 column = floor(probe / 18.0);
-                            if (any(notEqual(column, cell)) && occupied(column, coverageBoost)) occlusion += 1.0;
+                            float field = fbm2((probe / 18.0 - 0.5) * 0.11 + vec2(3.7, 1.9));
+                            float cutoff = 1.0 - coverageBoost * 0.72;
+                            occlusion += smoothstep(cutoff - 0.12, cutoff + 0.12, field);
                         }
-                        shade *= 1.0 - 0.35 * occlusion / float(taps);
+                        shade *= 1.0 - 0.28 * occlusion / float(taps);
                         float alpha = (1.0 - exp(-1.55 * densMul)) * horizonFade
                                     * exp(-(start + enter) * 0.00028);
                         vec3 col = mix(shadowCol * 0.92, sunCol * 1.08, shade);
@@ -297,9 +299,9 @@ void main() {
                     for (int i = 0; i < 32; i++) {
                         if (i >= steps || t >= maxDist || transmittance < 0.02) break;
                         vec3 p = CameraPos + rayDir * t;
-                        float dens = sampleVolumetricDensity(p, drift, coverageBoost, baseY, baseY + slabThickness);
+                        float dens = sampleVolumetricDensity(p, drift + seed, coverageBoost, baseY, baseY + slabThickness);
                         if (dens > 0.004) {
-                            float sunDens = sampleVolumetricDensity(p + sun * 20.0, drift, coverageBoost, baseY, baseY + slabThickness);
+                            float sunDens = sampleVolumetricDensity(p + sun * 20.0, drift + seed, coverageBoost, baseY, baseY + slabThickness);
                             float lightEnergy = exp(-sunDens * 2.4);
                             float hShade = clamp((p.y - baseY) / max(slabThickness, 1.0), 0.0, 1.0);
                             vec3 col = mix(shadowCol, sunCol * 1.08, clamp(lightEnergy * 0.8 + hShade * 0.3, 0.0, 1.0));
@@ -315,7 +317,7 @@ void main() {
                 float t = (baseY - CameraPos.y) / rayDir.y;
                 if (t > 4.0 && t < maxDist) {
                     vec2 posXZ = CameraPos.xz + rayDir.xz * t;
-                    vec2 p = posXZ * 0.0024 + drift * 0.0010;
+                    vec2 p = (posXZ + drift) * 0.0024 + seed * 0.0010;
                     float n = fbm2(p) * 0.72 + worley2(p * 1.6) * 0.28;
                     float threshold = 1.0 - coverageBoost * 0.66;
                     float d = smoothstep(threshold, threshold + 0.16, n);
@@ -331,7 +333,7 @@ void main() {
             float t = (stratusY - CameraPos.y) / rayDir.y;
             if (t > 4.0 && t < maxDist) {
                 vec2 posXZ = CameraPos.xz + rayDir.xz * t;
-                vec2 p = posXZ * 0.0020 + drift * 0.0011;
+                vec2 p = (posXZ + drift) * 0.0020 + seed * 0.0011;
                 vec2 banded = vec2(p.x * 1.15, p.y * 0.85);
                 float n = fbm2(banded) * 0.62 + worley2(banded * 2.3) * 0.38;
                 float threshold = 1.0 - coverageBoost * 0.60;
@@ -349,7 +351,7 @@ void main() {
             if (t <= 4.0 || t >= maxDist) continue;
 
             vec2 posXZ = CameraPos.xz + rayDir.xz * t;
-            vec2 p = posXZ * (0.0022 + float(layerIdx) * 0.00055) + drift * (0.0012 + float(layerIdx) * 0.0003);
+            vec2 p = (posXZ + drift) * (0.0022 + float(layerIdx) * 0.00055) + seed * (0.0012 + float(layerIdx) * 0.0003);
             vec2 sheared = vec2(p.x * 1.55 + fbm2(p * 0.6) * 0.35, p.y * 0.68);
             float val = fbm2(sheared) * 0.68 + worley2(sheared * 1.8) * 0.32 + vnoise2(sheared * 4.5) * 0.12;
             // Higher quality adds fine wisps instead of duplicating flat planes.

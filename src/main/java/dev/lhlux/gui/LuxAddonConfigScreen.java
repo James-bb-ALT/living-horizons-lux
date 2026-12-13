@@ -142,6 +142,10 @@ public final class LuxAddonConfigScreen extends Screen {
                     addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudCoverage", 0.1f, 1.0f, cfg.cloudCoverage,
                             v -> cfg.cloudCoverage = v, v -> Math.round(v * 100) + "%");
                     addToggle(rightX, ry, halfW, "option.livinghorizons_lux.astroSkyEnabled", cfg.astroSkyEnabled, v -> cfg.astroSkyEnabled = v);
+                    if (ly + row + 20 < height - 26) {
+                        addSlider(leftX, ly + row, halfW, "option.livinghorizons_lux.cloudSpeed", 0f, 3f, cfg.cloudSpeed,
+                                v -> cfg.cloudSpeed = v, v -> Math.round(v * 100) + "%");
+                    }
                 } else {
                     int cy = y;
                     addRenderableWidget(Button.builder(

@@ -37,9 +37,13 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 $env:JAVA_HOME = "<caminho-para-jdk-17>"
 .\gradlew.bat clean test build --no-daemon
 ```
-O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.1-1.20.1.jar`.
+O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.2-1.20.1.jar`.
 
-### Camadas de nuvens • Lux 1.1.1
+### Camadas de nuvens • Lux 1.1.2
+
+A velocidade de cada camada, em blocos por segundo de jogo, é `0.28 × cloudSpeed / (1 + 0.8 × índice)`, começando no índice zero. Com três camadas e velocidade de 100%, a base percorre 0,28 bloco/s, a camada média 0,16 e a alta 0,11. O controle **Velocidade das Nuvens** aparece na aba de nuvens quando há espaço para duas colunas e a linha adicional. Também é possível ajustar `cloudSpeed` de 0 a 3 no JSON com o jogo fechado. Zero congela o movimento.
+
+O sombreado das faces é contínuo entre voxels nos estilos Blocky Voxel e Blocky Rounded. O contorno externo continua em blocos.
 
 O controle de camadas distribui de uma a seis nuvens sobrepostas por altitude. Com seis camadas, cada faixa de altura controla duas. Desligar uma faixa oculta suas camadas. A densidade global e a de cada faixa regulam a opacidade. A qualidade ajusta os detalhes dos cirrus, a amostragem do volume ou o sombreamento dos blocos, conforme o estilo escolhido.
 

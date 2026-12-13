@@ -36,6 +36,7 @@ public final class GpuCloudPass {
     private final LuxShaderProgram compositeShader = new LuxShaderProgram(
             "cloud_composite", "shaders/core/fullscreen_quad.vsh", "shaders/core/cloud_composite.fsh"
     );
+    private final CloudDrift drift = new CloudDrift();
     private final Matrix4f dhInvViewProj = new Matrix4f();
 
     private GpuCloudPass() {
@@ -67,7 +68,8 @@ public final class GpuCloudPass {
 
         Vector3f camPos = frame.cameraPos();
         Vector3f sun = frame.lightDirection();
-        float time = (mc.level.getGameTime() + mc.getFrameTime()) * 0.05f;
+        drift.advance(mc.level.getGameTime() + (double) mc.getFrameTime(),
+                WindIntegration.getWindX(), WindIntegration.getWindZ(), cfg.cloudSpeed);
         int w = main.width;
         int h = main.height;
         int cw = Math.max(64, Math.round(w * cfg.cloudResolutionScale));
@@ -107,8 +109,7 @@ public final class GpuCloudPass {
             shader.setInt("HasDhDepth", hasDh ? 1 : 0);
             shader.setVec3("CameraPos", camPos.x, camPos.y, camPos.z);
             shader.setVec3("SunDir", sun.x, sun.y, sun.z);
-            shader.setVec2("WindDir", WindIntegration.getWindX(), WindIntegration.getWindZ());
-            shader.setFloat("Time", time);
+            shader.setVec2("CloudDrift", drift.x(), drift.z());
             shader.setFloat("RainStrength", frame.rainLevel());
             shader.setFloat("DayFactor", frame.daylightFactor());
             shader.setInt("CloudStyle", style.ordinal());
@@ -118,7 +119,6 @@ public final class GpuCloudPass {
             shader.setFloat("CloudDensity", cfg.cloudDensity);
             shader.setFloat("CloudDepth", cfg.cloudDepth);
             shader.setFloat("CloudCoverage", cfg.cloudCoverage);
-            shader.setFloat("CloudSpeed", cfg.cloudSpeed);
             shader.setFloat("CloudHeight", cfg.cloudHeight);
             shader.setFloat("SunScattering", cfg.cloudSunlightScattering);
             shader.setVec2("CumulusParams", cfg.cumulusEnabled ? 1.0f : 0.0f, cfg.cumulusDensity);

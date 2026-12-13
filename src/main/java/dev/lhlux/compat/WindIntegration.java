@@ -22,10 +22,6 @@ public final class WindIntegration {
     private static float windX = 0.72f;
     private static float windZ = 0.34f;
     private static float windStrength = 0.65f;
-    private static double driftX;
-    private static double driftZ;
-    private static long lastDriftNanos;
-
     private WindIntegration() {
     }
 
@@ -64,27 +60,6 @@ public final class WindIntegration {
         windX = (float) Math.cos(angle);
         windZ = (float) Math.sin(angle);
         windStrength = 0.55f + rain * 0.85f + thunder * 1.15f;
-    }
-
-    public static void stepDrift(float cloudSpeed) {
-        long now = System.nanoTime();
-        if (lastDriftNanos == 0L) {
-            lastDriftNanos = now;
-            return;
-        }
-        double dt = Math.min(0.1, Math.max(0.0, (now - lastDriftNanos) * 1.0e-9));
-        lastDriftNanos = now;
-        double speed = Math.max(0.0, cloudSpeed) * 0.45 * (0.65 + 0.35 * windStrength);
-        driftX += windX * speed * dt;
-        driftZ += windZ * speed * dt;
-    }
-
-    public static float getDriftX() {
-        return (float) driftX;
-    }
-
-    public static float getDriftZ() {
-        return (float) driftZ;
     }
 
     private static void probeExternalWindMods() {

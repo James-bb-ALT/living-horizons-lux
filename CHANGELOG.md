@@ -1,5 +1,11 @@
 # Living Horizons Lux
 
+## 1.1.2 • 13/12/2026
+
+- Reduz a velocidade das nuvens baixas e torna cada camada mais lenta que a anterior. A mudança de direção do vento afeta apenas o deslocamento novo, sem girar a posição acumulada.
+- Remove o quadriculado de sombra nas faces internas dos estilos Blocky Voxel e Rounded, preservando o contorno.
+- Expõe o ajuste de velocidade no menu de nuvens quando há espaço disponível. Preserva a configuração existente.
+
 ## 1.1.1 • 13/12/2026
 
 - Aplica o ajuste RGB depois que o Living Horizons devolve o shader de terreno ao Embeddium. Evita depender da iluminação de emergência de curto alcance.
