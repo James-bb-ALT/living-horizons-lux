@@ -28,6 +28,17 @@ public final class EmbeddiumShaderPatcher {
     private EmbeddiumShaderPatcher() {
     }
 
+    public static String patchTerrainSource(String source) {
+        if (source == null) return null;
+        if (source.contains(VSH_POSITION_ANCHOR) && source.contains("_vert_init()")
+                && source.contains("u_RegionOffset")) return patchVertexShader(source);
+        if ((source.contains(FSH_LINEAR_FOG_ANCHOR) || source.contains(FSH_LEGACY_FOG_ANCHOR))
+                && source.contains("u_BlockTex") && source.contains("v_MaterialAlphaCutoff")) {
+            return patchFragmentShader(source);
+        }
+        return source;
+    }
+
     public static String patchShaderSource(ResourceLocation name, String source) {
         if (name == null || source == null || !"sodium".equals(name.getNamespace())) {
             return source;

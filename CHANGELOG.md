@@ -1,5 +1,11 @@
 # Living Horizons Lux
 
+## 1.1.1 • 13/12/2026
+
+- Aplica o ajuste RGB depois que o Living Horizons devolve o shader de terreno ao Embeddium. Evita depender da iluminação de emergência de curto alcance.
+- Renderiza de uma a seis camadas nos cinco estilos de nuvem. Blocky Voxel e Rounded mantêm o mesmo estilo em todas as alturas.
+- Separa as faixas baixas, médias e altas e ajusta a resposta da densidade e da qualidade ao estilo selecionado.
+
 ## 1.1.0 • 13/12/2026
 
 - Corrige a perda de emissores após 8 ms de varredura e a retenção de iluminação antiga durante atualizações frequentes.

@@ -61,6 +61,17 @@ class EmbeddiumShaderPatcherTest {
             """;
 
     @Test
+    void patchesTerrainAtParserInputAndLeavesOtherProgramsAlone() {
+        String vertex = EmbeddiumShaderPatcher.patchTerrainSource(EMBEDDIUM_0331_VSH_WITH_LH);
+        String fragment = EmbeddiumShaderPatcher.patchTerrainSource(EMBEDDIUM_0331_FSH);
+        assertTrue(vertex.contains("v_LhLuxWorldRelPos = position"));
+        assertTrue(vertex.contains("position += lh_animate"));
+        assertTrue(fragment.contains("lhlux_apply_colored_light(diffuseColor.rgb)"));
+        assertEquals(fragment, EmbeddiumShaderPatcher.patchTerrainSource(fragment));
+        assertEquals("void main() {}", EmbeddiumShaderPatcher.patchTerrainSource("void main() {}"));
+    }
+
+    @Test
     void preservesLivingHorizonsSwayAndInjectsCsmForEmbeddium0331Idempotently() {
         ResourceLocation vshLoc = new ResourceLocation("sodium", "blocks/block_layer_opaque.vsh");
         ResourceLocation fshLoc = new ResourceLocation("sodium", "blocks/block_layer_opaque.fsh");

@@ -35,17 +35,38 @@ def depth(value, unit):
 p = program("clouds_gpu.fsh")
 clear = depth(1, 0)
 params = dict(InvViewProj=(1.7,0,0,0, 0,0.65,0,0, 0,0.7,-1,0, 0,0,0,1),
-              CameraPos=(0,80,0), SunDir=(0,1,0), DayFactor=1, CloudDensity=1,
+              CameraPos=(0,80,0), SunDir=(0.7,0.5,0.4), DayFactor=1, CloudDensity=1,
               CloudCoverage=0.65, CloudHeight=272, CloudDepth=1.2, VolumetricEnabled=1,
-              CloudLayers=3, CirrusParams=(1,1), QualitySteps=8)
-images = []
-for style in (4, 5):
+              CloudLayers=3, CumulusParams=(1,1), StratusParams=(1,1), CirrusParams=(1,1), QualitySteps=8)
+images = {}
+for style in range(1, 6):
     params["CloudStyle"] = style
-    data = draw(p, (480,270), **params)
-    assert 0 < sum(x > 0 for x in data[3::4]) < 480*270
-    assert data == draw(p, (480,270), **dict(params, CirrusParams=(0,0), QualitySteps=32))
-    images.append(data)
-assert images[0] != images[1]
+
+    def render(**changes):
+        return draw(p, (320,180), **dict(params, **changes))
+
+    data = render()
+    assert 0 < sum(x > 0 for x in data[3::4]) < 320*180, style
+    for name in ("CumulusParams", "StratusParams", "CirrusParams"):
+        assert render(**{name: (0,0)}) != data, (style, name)
+    assert render(CloudDensity=2) != data, style
+    assert render(QualitySteps=32) != data, style
+    assert len({render(CloudLayers=i) for i in range(1,7)}) == 6
+    assert not any(render(CumulusParams=(0,0), StratusParams=(0,0), CirrusParams=(0,0)))
+    images[style] = data
+assert images[4] != images[5]
+
+# At maximum density, upper decks must still appear through gaps in the lower deck.
+for style in (1, 4, 5):
+    params.update(CloudStyle=style, CloudDensity=2, CloudCoverage=0.55, CloudLayers=6,
+                  CumulusParams=(1,2), StratusParams=(1,2), CirrusParams=(1,2), QualitySteps=16)
+    low = render(StratusParams=(0,0), CirrusParams=(0,0))[3::4]
+    middle = render(CirrusParams=(0,0))[3::4]
+    full = render()[3::4]
+    assert any(a == 0 and b > 0 for a, b in zip(low, middle)), style
+    assert any(a == 0 and b > 0 for a, b in zip(middle, full)), style
+    assert render(CloudDensity=1)[3::4] != full
+    assert render(QualitySteps=6) != render(QualitySteps=32)
 
 # Both depth paths should fog the same point 160 blocks in front of the camera.
 p = program("biome_fog_gpu.fsh")

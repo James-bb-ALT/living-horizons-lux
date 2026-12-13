@@ -79,9 +79,10 @@ section = patch[patch.index('+ "vec4 lhlux_vol_slice'):].split('";', 1)[0] + '"'
 functions = "".join(json.loads(x) for x in re.findall(r'"[^"]*"', section))
 vs = """#version 430
 out vec3 v_LhLuxWorldRelPos;
+uniform float cameraDistance;
 void main() {
     vec2 xy = vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1);
-    v_LhLuxWorldRelPos = vec3(xy, -1);
+    v_LhLuxWorldRelPos = vec3(xy, -cameraDistance);
     gl_Position = vec4(xy,0,1);
 }
 """
@@ -111,11 +112,18 @@ def shade():
 
 
 run(empty)
+terrain["cameraDistance"].value = 1
 neutral = shade()
 assert neutral[0] == neutral[1] == neutral[2]
 run(data)
 red = shade()
 assert red[0] > red[1] > red[2]
+for distance in (4, 8, 16, 24, 32):
+    terrain["cameraDistance"].value = distance
+    terrain["u_LhLuxVolOffsetA"].value = (40.5, 7.5, 39.98 + distance)
+    assert shade() == red, distance
+terrain["cameraDistance"].value = 1
+terrain["u_LhLuxVolOffsetA"].value = (40.5, 7.5, 40.98)
 run(empty)
 assert shade() == neutral
 terrain["u_LhLuxHeldCol"].value = (0, 0.5, 1, 1)

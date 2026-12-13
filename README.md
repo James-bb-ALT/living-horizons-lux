@@ -26,6 +26,7 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 ### Iluminação colorida: funcionamento e teste
 - **Blocos colocados com Embeddium** usam um volume de 96 × 48 × 96. A CPU lê emissões, opacidade e filtros em segundo plano. Com `gpuComputeLightingEnabled`, a GPU propaga RGB em 14 etapas por atualização. Sem suporte a compute, o cálculo usa a CPU.
 - **Itens e entidades** usam o renderizador de terreno para a luz da mão local e o passe dinâmico para outras fontes. O passe mantém a alternativa de tela até confirmar os vínculos do terreno no quadro atual.
+- **Distância** com Embeddium 0.3.31 a cor estática acompanha o terreno no volume local. A luz perde força com a distância à fonte. A borda do volume também suaviza a cor.
 - **Diagnóstico** no `latest.log` registra `Lux RGB volume uploaded via GPU compute` ou `via CPU` e `Lux RGB volume bound to Embeddium terrain` na primeira utilização.
 - **Teste isolado** com Python e ModernGL em contexto OpenGL 4.3 disponível via `python tools/light_volume_smoke.py`. Inclui parede, filtro, transição entre fatias, remoção e teste do fragmento de terreno.
 - **Oculus/Iris com shader pack ativo:** o pass dinâmico é mantido desligado para não interferir nos alvos de render do shader. Com Embeddium, `shaderPackStaticColoredLight: true` no JSON do Lux permite testar a cor estática. Isso só funciona nos packs que leem o RGB dos vértices de terreno; não é garantia de suporte do pack nem ilumina os LODs do Distant Horizons.
@@ -36,11 +37,13 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 $env:JAVA_HOME = "<caminho-para-jdk-17>"
 .\gradlew.bat clean test build --no-daemon
 ```
-O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.0-1.20.1.jar`.
+O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.1-1.20.1.jar`.
 
-### Nuvens em blocos • Lux 1.0.1
+### Camadas de nuvens • Lux 1.1.1
 
-Blocky Voxel e Blocky Rounded usam a mesma grade de 18 blocos e um volume contínuo, sem camadas de cirrus. Rounded curva apenas a junção das faces externas com o topo e a base. A altura inicial é Y=272. Perfis existentes mantêm a altura definida em `cloudHeight`.
+O controle de camadas distribui de uma a seis nuvens sobrepostas por altitude. Com seis camadas, cada faixa de altura controla duas. Desligar uma faixa oculta suas camadas. A densidade global e a de cada faixa regulam a opacidade. A qualidade ajusta os detalhes dos cirrus, a amostragem do volume ou o sombreamento dos blocos, conforme o estilo escolhido.
+
+Blocky Voxel e Blocky Rounded usam a mesma grade de 18 blocos e um volume contínuo por camada, sem misturar cirrus. Rounded curva apenas a junção das faces externas com o topo e a base. A altura inicial é Y=272. Perfis existentes mantêm a altura definida em `cloudHeight`.
 
 ### Atmosfera com Distant Horizons (sem shaderpack)
 
