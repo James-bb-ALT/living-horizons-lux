@@ -34,16 +34,20 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 $env:JAVA_HOME = "<caminho-para-jdk-17>"
 .\gradlew.bat clean test build --no-daemon
 ```
-O JAR final é gerado em `build/libs/livinghorizons_lux-1.0.0-1.20.1.jar`.
+O JAR final é gerado em `build/libs/livinghorizons_lux-1.0.1-1.20.1.jar`.
+
+### Nuvens em blocos • Lux 1.0.1
+
+Blocky Voxel e Blocky Rounded usam a mesma grade de 18 blocos e um volume contínuo, sem camadas de cirrus. Rounded curva apenas a junção das faces externas com o topo e a base. A altura inicial é Y=272. Perfis existentes mantêm a altura definida em `cloudHeight`.
 
 ### Atmosfera com Distant Horizons (sem shaderpack)
 
 Na aba **Compatibilidade**:
 
 - **Atmosfera no DH** acerta a névoa nativa do DH com os parâmetros do Living Horizons a cada frame. Não grava alterações na configuração do DH.
-- **Profundidade da atmosfera DH** identifica pixels de LOD no WorldLight para evitar aplicar a névoa baixa duas vezes. O Lux nunca cancela o fog nativo: ajusta seus parâmetros no frame e deixa céu e terreno próximo sob controle do Living Horizons. Sem shader ou profundidade compatível, a aproximação via DH continua disponível.
+- **Profundidade da atmosfera DH** estende a perspectiva aérea do WorldLight e a névoa de bioma do Lux ao terreno distante. A profundidade do DH permite calcular a altura e a distância de cada ponto sem duplicar a névoa baixa nativa. O Lux nunca cancela o fog nativo: ajusta seus parâmetros no frame e deixa céu e terreno próximo sob controle do Living Horizons. Sem shader ou profundidade compatível, a aproximação via DH continua disponível.
 
-A integração não se aplica a shaderpacks externos, câmera na água/lava, efeitos de visão, frames sintéticos, modo panorâmico ou dimensões sem skylight. Usa apenas os passes existentes; não redesenha chunks nem requer DH Turbo. O caminho de profundidade reconhece o layout do WorldLight 1.14.3; layouts diferentes só recebem o fallback quando a API de atmosfera estiver disponível.
+A integração não se aplica a shaderpacks externos, câmera na água/lava, efeitos de visão, frames sintéticos, modo panorâmico ou dimensões sem skylight. Usa apenas os passes existentes; não redesenha chunks nem requer DH Turbo. O caminho de profundidade reconhece o layout do WorldLight 1.14.2 e 1.14.3; layouts diferentes só recebem o fallback quando a API de atmosfera estiver disponível.
 
 **Verificação visual recomendada:** no Forge 1.20.1 com DH 3.3.3 e 3.4.1, faça capturas na borda dos chunks em pântano ao amanhecer e com chuva. Repita após mudar FOV/zoom, redimensionar a janela, trocar de mundo e reativar um shaderpack. Compare atmosfera desligada, apenas fog sincronizado e profundidade ativada. Confira que água, céu, HUD e objetos à frente não viram LOD e que a névoa não duplica.
 

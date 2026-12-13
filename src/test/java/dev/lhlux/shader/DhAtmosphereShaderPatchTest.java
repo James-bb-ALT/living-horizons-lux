@@ -23,7 +23,9 @@ class DhAtmosphereShaderPatchTest {
         String patched = DhAtmosphereShaderPatch.apply(FIXTURE);
         assertTrue(patched.contains("sky && luxDhHasGeometry"));
         assertTrue(patched.contains("d != LuxDhFarDepth"));
-        assertTrue(patched.contains("if (!sky && aerial"));
+        assertTrue(patched.contains("if ((!sky || luxLod) && aerial"));
+        assertTrue(patched.contains("dot(dir * airDist, upDir)"));
+        assertTrue(patched.contains("exp(-beta * airDist)"));
         assertTrue(patched.contains("if (!luxNativeFogOnLod && mist > 0.001)"));
         assertTrue(patched.contains("if (!sky) { localLights(); }"));
         assertTrue(patched.contains("if (!luxNativeFogOnLod && fogDensity > 0.0002)"));

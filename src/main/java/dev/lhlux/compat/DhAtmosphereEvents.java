@@ -30,6 +30,10 @@ final class DhAtmosphereEvents extends DhApiBeforeFogRenderEvent {
             EventParam param = event.value;
             DhApiRenderParam render = param.getRenderParam();
             if (render == null) return;
+            // Clear days can have zero native mist. Depth is still needed by both aerial passes.
+            if (DhAtmosphere.wantsDepth() && render.nearClipPlane > 0 && render.farClipPlane > render.nearClipPlane) {
+                DhAtmosphere.capture(capture(render));
+            }
             LivingAtmosphereState.Sample sample = LivingAtmosphereState.sample(render.partialTicks);
             if (sample == null) return;
             var fog = param.getFogRenderParam();
@@ -47,10 +51,6 @@ final class DhAtmosphereEvents extends DhApiBeforeFogRenderEvent {
                 fog.setHeightFogMinThickness(0);
                 fog.setHeightFogMaxThickness(Math.min(.85f, sample.groundDensity() * 12f));
                 fog.setHeightFogDensity(1f + sample.groundDensity() * 30f);
-            }
-            if (DhAtmosphere.wantsDepth() && isNativeFogEnabled()) {
-                DhAtmosphere.Depth current = capture();
-                if (current != null) DhAtmosphere.capture(current);
             }
         } catch (RuntimeException | LinkageError error) {
             if (!warned) {
@@ -70,11 +70,12 @@ final class DhAtmosphereEvents extends DhApiBeforeFogRenderEvent {
         return Boolean.TRUE.equals(override != null ? override : enabled.getTrueValue());
     }
 
-    private static DhAtmosphere.Depth capture() {
+    private static DhAtmosphere.Depth capture(DhApiRenderParam render) {
         var proxy = DhApi.Delayed.renderProxy;
         if (proxy == null || proxy.getRenderingApi() != EDhApiRenderingApi.OPEN_GL) return null;
         var texture = proxy.getDhDepthTextureGlId();
         if (!texture.success || texture.payload == null || texture.payload <= 0 || !GL11C.glIsTexture(texture.payload)) return null;
-        return new DhAtmosphere.Depth(texture.payload, proxy.getDepthDirection().farDepth);
+        return new DhAtmosphere.Depth(texture.payload, proxy.getDepthDirection().farDepth,
+                render.nearClipPlane, render.farClipPlane, isNativeFogEnabled());
     }
 }

@@ -121,31 +121,32 @@ float sampleVolumetricDensity(vec3 pos, vec2 drift, float coverage, float baseY,
     return max(0.0, smoothstep(threshold, threshold + 0.22, d * (0.45 + 0.65 * heightEnvelope)));
 }
 
-float sampleBlockyMask(vec2 posXZ, vec2 drift, float coverage, bool rounded, float cellSize) {
-    vec2 p = (posXZ + drift * 2.5) / cellSize;
-    vec2 cell = floor(p);
-    vec2 local = fract(p);
+bool occupied(vec2 cell, float coverage) {
+    return fbm2(cell * 0.11 + vec2(3.7, 1.9)) >= 1.0 - coverage * 0.72;
+}
 
-    float macro = fbm2(cell * 0.11 + vec2(3.7, 1.9));
-    float threshold = 1.0 - coverage * 0.72;
-    float inside = step(threshold, macro);
-    if (!rounded) {
-        return inside;
+// Clip only the top/bottom rims of exposed faces. Each plane involves Y
+// and one horizontal axis, never X and Z together. Shared walls stay solid.
+void clipRim(vec3 p, vec3 ray, vec3 side, float halfHeight, float radius,
+             inout float enter, inout float leave, inout vec3 normal) {
+    for (int k = 1; k <= 5; ++k) {
+        float angle = float(k) * 0.26179939;
+        float a = cos(angle), b = sin(angle);
+        float limit = (9.0 - radius) * a + (halfHeight - radius) * b + radius;
+        for (int signY = -1; signY <= 1; signY += 2) {
+            vec3 n = side * a + vec3(0, float(signY) * b, 0);
+            float gap = limit - dot(p, n);
+            float speed = dot(ray, n);
+            if (abs(speed) < 1e-6) {
+                if (gap < 0.0) leave = -1.0;
+            } else if (speed > 0.0) {
+                leave = min(leave, gap / speed);
+            } else if (gap / speed > enter) {
+                enter = gap / speed;
+                normal = n;
+            }
+        }
     }
-    float nL = step(threshold, fbm2((cell + vec2(-1.0,  0.0)) * 0.11 + vec2(3.7, 1.9)));
-    float nR = step(threshold, fbm2((cell + vec2( 1.0,  0.0)) * 0.11 + vec2(3.7, 1.9)));
-    float nD = step(threshold, fbm2((cell + vec2( 0.0, -1.0)) * 0.11 + vec2(3.7, 1.9)));
-    float nU = step(threshold, fbm2((cell + vec2( 0.0,  1.0)) * 0.11 + vec2(3.7, 1.9)));
-    if (inside < 0.5) {
-        return 0.0;
-    }
-    vec2 dEdge = vec2(1.0);
-    if (local.x < 0.35 && nL < 0.5) dEdge.x = local.x / 0.35;
-    if (local.x > 0.65 && nR < 0.5) dEdge.x = (1.0 - local.x) / 0.35;
-    if (local.y < 0.35 && nD < 0.5) dEdge.y = local.y / 0.35;
-    if (local.y > 0.65 && nU < 0.5) dEdge.y = (1.0 - local.y) / 0.35;
-    float cornerDist = length(1.0 - clamp(dEdge, 0.0, 1.0));
-    return 1.0 - smoothstep(0.68, 1.02, cornerDist);
 }
 
 vec3 reconstructWorldDir(vec2 uv) {
@@ -164,7 +165,7 @@ void main() {
     float depth = texture(DepthSampler, texCoord0).r;
 
     vec3 rayDir = reconstructWorldDir(texCoord0);
-    if (abs(rayDir.y) <= 0.015) {
+    if (abs(rayDir.y) <= 0.02) {
         fragColor = vec4(0.0);
         return;
     }
@@ -207,45 +208,57 @@ void main() {
     vec3 accumColor = vec3(0.0);
     float transmittance = 1.0;
 
-    // A) BLOCKY VOXEL / BLOCKY ROUNDED STYLES — continuous 3D slab raymarch with cohesive face shading (zero stacked panels)
+    // Exact grid traversal: one surface intersection, independent of sample count.
     if (CloudStyle == 4 || CloudStyle == 5) {
-        bool rounded = (CloudStyle == 5);
-        float voxelThickness = (VolumetricEnabled != 0) ? (12.0 * CloudDepth) : 0.25;
-        float cellSize = rounded ? 20.0 : 18.0;
-        float slabTop = CloudHeight + voxelThickness;
-        float tA = (CloudHeight - CameraPos.y) / rayDir.y;
-        float tB = (slabTop - CameraPos.y) / rayDir.y;
-        float tStart = max(4.0, min(tA, tB));
-        float tEnd = min(maxDist, min(tStart + 1400.0, max(tA, tB)));
-
-        if (tEnd > tStart) {
-            int steps = (VolumetricEnabled != 0) ? clamp(QualitySteps, 8, 24) : 1;
-            float dt = (steps == 1) ? 0.0 : (tEnd - tStart) / float(steps);
-            for (int s = 0; s < 24; s++) {
-                if (s >= steps) break;
-                float t = (steps == 1) ? tStart : (tStart + (float(s) + 0.5) * dt);
-                if (t >= maxDist) break;
-
-                vec3 hitPos = CameraPos + rayDir * t;
-                float m = sampleBlockyMask(hitPos.xz, drift, coverageBoost, rounded, cellSize);
-                if (m > 0.35) {
-                    float hNorm = clamp((hitPos.y - CloudHeight) / max(voxelThickness, 0.25), 0.0, 1.0);
-                    bool hitTop = lookingDown && (s == 0);
-                    bool hitBottom = !lookingDown && (s == 0);
-                    float sunOcc = sampleBlockyMask(hitPos.xz + sun.xz * (cellSize * 0.45), drift, coverageBoost, rounded, cellSize);
-                    float shade = hitTop ? 1.0 : (hitBottom ? 0.22 : (0.58 + 0.25 * hNorm - 0.18 * sunOcc));
-
-                    float distFade = exp(-t * 0.00028);
-                    float cumulusWeight = (CumulusParams.x > 0.5) ? CumulusParams.y : 1.0;
-                    float solidAlpha = clamp(m * 0.90 * CloudDensity * cumulusWeight * horizonFade * distFade, 0.0, 0.92);
-                    vec3 col = mix(shadowCol * 0.92, sunCol * 1.08, clamp(shade, 0.0, 1.0));
-                    col += sunCol * hg * (hitTop ? 0.45 : 0.25);
-
-                    accumColor += transmittance * col * solidAlpha;
-                    transmittance *= (1.0 - solidAlpha);
+        float thickness = VolumetricEnabled != 0 ? 12.0 * CloudDepth : 0.25;
+        float bottom = (CloudHeight - CameraPos.y) / rayDir.y;
+        float top = (CloudHeight + thickness - CameraPos.y) / rayDir.y;
+        float start = max(0.0, min(bottom, top));
+        float end = min(maxDist, max(bottom, top));
+        vec2 origin = CameraPos.xz + drift * 2.5;
+        vec2 cell = floor((origin + rayDir.xz * start) / 18.0);
+        vec2 stride = sign(rayDir.xz);
+        vec2 delta = 18.0 / max(abs(rayDir.xz), vec2(1e-8));
+        vec2 edge = (cell + step(vec2(0), rayDir.xz)) * 18.0;
+        vec2 next = abs(edge - origin) * delta / 18.0;
+        if (stride.x == 0.0) next.x = 1e20;
+        if (stride.y == 0.0) next.y = 1e20;
+        vec3 face = vec3(0, -sign(rayDir.y), 0);
+        // At the horizon fade cutoff a 36-block slab crosses at most 144 cells.
+        for (int i = 0; i < 148 && start < end; ++i) {
+            float stop = min(end, min(next.x, next.y));
+            if (stop > start && occupied(cell, coverageBoost)) {
+                float enter = 0.0, leave = stop - start;
+                vec3 normal = face;
+                if (CloudStyle == 5 && VolumetricEnabled != 0) {
+                    vec3 p = CameraPos + rayDir * start;
+                    p.xz = origin + rayDir.xz * start - (cell + 0.5) * 18.0;
+                    p.y -= CloudHeight + 0.5 * thickness;
+                    for (int k = 0; k < 4; ++k) {
+                        vec2 side = k == 0 ? vec2(-1,0) : k == 1 ? vec2(1,0)
+                                  : k == 2 ? vec2(0,-1) : vec2(0,1);
+                        if (!occupied(cell + side, coverageBoost))
+                            clipRim(p, rayDir, vec3(side.x,0,side.y), 0.5 * thickness,
+                                    min(4.5, 0.36 * thickness), enter, leave, normal);
+                    }
+                }
+                if (enter < leave) {
+                    float shade = 0.53 + 0.31 * normal.y + 0.16 * max(dot(normal, sun), 0.0);
+                    float weight = CumulusParams.x > 0.5 ? CumulusParams.y : 1.0;
+                    float alpha = clamp(0.90 * CloudDensity * weight * horizonFade
+                                        * exp(-(start + enter) * 0.00028), 0.0, 0.92);
+                    vec3 col = mix(shadowCol * 0.92, sunCol * 1.08, shade);
+                    accumColor = (col + sunCol * hg * (0.25 + 0.2 * max(normal.y, 0.0))) * alpha;
+                    transmittance = 1.0 - alpha;
                     break;
                 }
             }
+            bool xFirst = next.x <= next.y;
+            vec2 axis = xFirst ? vec2(1,0) : vec2(0,1);
+            face = vec3(-axis.x * stride.x, 0, -axis.y * stride.y);
+            cell += axis * stride;
+            start = max(start, stop);
+            next += axis * delta;
         }
     }
 
@@ -316,7 +329,7 @@ void main() {
     }
 
     // D) HIGH-ALTITUDE CRISP MULTI-LAYER CIRRUS DECKS
-    if ((CloudStyle == 1 || CloudStyle == 3 || CloudStyle == 4 || CloudStyle == 5) && CirrusParams.x > 0.5 && transmittance > 0.04) {
+    if ((CloudStyle == 1 || CloudStyle == 3) && CirrusParams.x > 0.5 && transmittance > 0.04) {
         int cirrusCount = (CloudStyle == 1) ? CloudLayers : max(1, min(3, CloudLayers));
         float baseH = (CloudStyle == 1) ? CloudHeight : (CloudHeight + 92.0 + 36.0 * CloudDepth);
         for (int l = 0; l < 6; l++) {

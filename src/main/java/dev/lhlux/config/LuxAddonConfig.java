@@ -102,7 +102,7 @@ public final class LuxAddonConfig {
     public float cloudDepth = 1.2f;
     public float cloudCoverage = 0.55f;
     public float cloudSpeed = 1.0f;
-    public float cloudHeight = 196.0f;
+    public float cloudHeight = 272.0f;
     public float cloudSunlightScattering = 1.0f;
     public boolean cumulusEnabled = true;
     public float cumulusDensity = 1.15f;

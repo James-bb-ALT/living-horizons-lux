@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
+import dev.lhlux.compat.DhAtmosphere;
 import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.render.GlStateGuard;
 import dev.lhlux.render.LuxShaderProgram;
@@ -105,7 +106,7 @@ public final class BiomeFogPass {
         int w = main.width;
         int h = main.height;
 
-        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
+        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNITS_012)) {
             TextureTarget out = swapChain.getOrCreate("biome_fog_out", w, h, false, GL11.GL_LINEAR);
 
             out.bindWrite(true);
@@ -123,6 +124,14 @@ public final class BiomeFogPass {
             shader.bind();
             shader.bindTexture("DiffuseSampler", 0, main.getColorTextureId());
             shader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
+            var lod = DhAtmosphere.currentDepth();
+            shader.setInt("HasLod", lod == null ? 0 : 1);
+            if (lod != null) {
+                shader.bindTexture("LodDepth", 2, lod.texture());
+                shader.setVec3("LodClip", lod.near(), lod.far(), lod.farDepth());
+                var view = frame.viewRotation();
+                shader.setVec3("Forward", -view.m02(), -view.m12(), -view.m22());
+            }
             shader.setMat4("InvViewProj", frame.inverseViewProjection());
             shader.setVec3("CameraPos", camPos.x, camPos.y, camPos.z);
             shader.setVec3("SunDir", sun.x, sun.y, sun.z);

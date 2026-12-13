@@ -24,14 +24,19 @@ public final class DhAtmosphere {
     private static boolean warned;
     private static final Map<Integer, Locations> LOCATIONS = new HashMap<>();
 
-    public record Depth(int texture, float farDepth) {}
+    public record Depth(int texture, float farDepth, float near, float far, boolean nativeFog) {}
+
+    public static Depth currentDepth() {
+        return depth != null && GL11C.glIsTexture(depth.texture()) ? depth : null;
+    }
     private record Binding(int previousTexture) {}
-    private record Locations(int enabled, int sampler, int far) {
+    private record Locations(int enabled, int sampler, int far, int clip) {
         static Locations forProgram(int program) {
             int enabled = GL20C.glGetUniformLocation(program, "LuxDhEnabled");
-            return enabled < 0 ? new Locations(-1, -1, -1) : new Locations(enabled,
+            return enabled < 0 ? new Locations(-1, -1, -1, -1) : new Locations(enabled,
                     GL20C.glGetUniformLocation(program, "LuxDhDepth"),
-                    GL20C.glGetUniformLocation(program, "LuxDhFarDepth"));
+                    GL20C.glGetUniformLocation(program, "LuxDhFarDepth"),
+                    GL20C.glGetUniformLocation(program, "LuxDhClip"));
         }
     }
 
@@ -73,7 +78,7 @@ public final class DhAtmosphere {
     }
 
     public static boolean wantsDepth() {
-        return LuxAddonConfig.get().dhAtmosphereDepth && LivingAtmosphereState.worldLightEnabled();
+        return LuxAddonConfig.get().dhAtmosphereDepth;
     }
 
     public static void capture(Depth current) { depth = current; }
@@ -105,6 +110,7 @@ public final class DhAtmosphere {
                 GlStateManager._activeTexture(active);
             }
             GL20C.glUniform1f(loc.far(), depth.farDepth());
+            GL20C.glUniform3f(loc.clip(), depth.near(), depth.far(), depth.nativeFog() ? 1f : 0f);
             GL20C.glUniform1i(loc.enabled(), 1);
         } catch (RuntimeException | LinkageError e) {
             endEffect();

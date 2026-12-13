@@ -4,6 +4,10 @@ uniform sampler2D DiffuseSampler;
 uniform sampler2D DepthSampler;
 
 uniform mat4 InvViewProj;
+uniform sampler2D LodDepth;
+uniform int HasLod;
+uniform vec3 Forward;
+uniform vec3 LodClip;
 uniform vec3 CameraPos;
 uniform vec3 SunDir;
 uniform vec3 FogColor;
@@ -28,12 +32,17 @@ void main() {
     vec3 scene = texture(DiffuseSampler, texCoord0).rgb;
     float depth = texture(DepthSampler, texCoord0).r;
 
-    if (depth >= 0.9999) {
-        fragColor = vec4(scene, 1.0);
-        return;
-    }
-
     vec3 worldPos = reconstructWorldPos(texCoord0, depth);
+    if (depth >= 1.0) {
+        fragColor = vec4(scene, 1.0);
+        if (HasLod == 0) return;
+        ivec2 size = textureSize(LodDepth, 0);
+        float d = texelFetch(LodDepth, min(ivec2(texCoord0 * vec2(size)), size - 1), 0).r;
+        if (d == LodClip.z) return;
+        float z = LodClip.x * LodClip.y / mix(LodClip.x, LodClip.y, abs(LodClip.z - d));
+        vec3 ray = normalize(worldPos - CameraPos);
+        worldPos = CameraPos + ray * (z / max(dot(ray, Forward), 0.0001));
+    }
     vec3 toFrag = worldPos - CameraPos;
     float dist = length(toFrag);
     vec3 viewDir = toFrag / max(dist, 1e-4);
