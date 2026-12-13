@@ -5,25 +5,21 @@ import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.compat.ModCompat;
+import dev.lhlux.LivingHorizonsLuxMod;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.render.GlStateGuard;
 import dev.lhlux.render.LuxShaderProgram;
 import dev.lhlux.render.PostProcessSwapChain;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.material.FogType;
-import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 
 /**
- * 100% GPU underwater/shallow-river caustic pass so Living Horizons' CPU ShadowVolume can be retired
- * completely whenever CSM sun shadows are active.
+ * Projects sunlight onto shallow underwater surfaces using a bounded world-column cache.
  */
 public final class GpuWaterCausticsPass {
     private static final GpuWaterCausticsPass INSTANCE = new GpuWaterCausticsPass();
@@ -33,7 +29,10 @@ public final class GpuWaterCausticsPass {
             "water_caustics_gpu", "shaders/core/fullscreen_quad.vsh", "shaders/core/water_caustics_gpu.fsh"
     );
 
-    private boolean active;
+    private static final long PERIOD_NANOS = 128_000_000_000L;
+    private final long timeOrigin = System.nanoTime();
+    private final CausticWaterMask waterMask = new CausticWaterMask();
+    private boolean active, hadError;
 
     private GpuWaterCausticsPass() {
     }
@@ -77,18 +76,26 @@ public final class GpuWaterCausticsPass {
             return;
         }
 
-        Camera camera = mc.gameRenderer.getMainCamera();
-        boolean underwater = camera.getFluidInCamera() == FogType.WATER;
         Vector3f camPos = frame.cameraPos();
-        float waterLevel = findWaterLevel(mc, camPos, underwater);
-        float timeSec = (System.nanoTime() & 0xFFFFFFFFFFFFL) * 1.0e-9f;
+        float phase = (float)(Math.floorMod(System.nanoTime() - timeOrigin, PERIOD_NANOS)
+                * (2 * Math.PI / PERIOD_NANOS));
+        Vector3f sun = frame.lightDirection();
+        if (sun.y <= .025f) {
+            active = false;
+            return;
+        }
 
         int w = main.width;
         int h = main.height;
-        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0 | GlStateGuard.UNIT_1)) {
-            TextureTarget out = swapChain.getOrCreate("caustics_out", w, h, false, GL11.GL_LINEAR);
-
-            out.bindWrite(true);
+        boolean underwater = mc.gameRenderer.getMainCamera().getFluidInCamera() == FogType.WATER;
+        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNITS_012)) {
+            waterMask.update(mc.level, (int) Math.floor(camPos.x), (int) Math.floor(camPos.z));
+            if (!waterMask.hasWater()) {
+                active = false;
+                return;
+            }
+            TextureTarget output = swapChain.getOrCreate("caustics_output", w, h, false, GL11.GL_NEAREST);
+            output.bindWrite(true);
             GlStateManager._colorMask(true, true, true, true);
             RenderSystem.disableBlend();
             RenderSystem.disableDepthTest();
@@ -103,57 +110,34 @@ public final class GpuWaterCausticsPass {
             shader.bind();
             shader.bindTexture("SceneSampler", 0, main.getColorTextureId());
             shader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
+            shader.bindTexture("WaterColumns", 2, waterMask.texture());
+            shader.setVec2("WaterOrigin", waterMask.baseX(), waterMask.baseZ());
             shader.setMat4("InvViewProj", frame.inverseViewProjection());
             shader.setVec3("CameraPos", camPos.x, camPos.y, camPos.z);
-            Vector3f sun = frame.lightDirection();
             shader.setVec3("SunDir", sun.x, sun.y, sun.z);
-            shader.setFloat("TimeSec", timeSec);
-            shader.setFloat("WaterLevel", waterLevel);
+            shader.setFloat("AnimationPhase", phase);
             shader.setFloat("DaylightFactor", frame.daylightFactor());
             shader.setFloat("RainLevel", frame.rainLevel());
             shader.setFloat("CausticStrength", cfg.gpuWaterCausticsStrength);
             shader.setInt("CameraUnderwater", underwater ? 1 : 0);
             PostProcessSwapChain.drawFullscreenQuad();
-            PostProcessSwapChain.blitColor(out.frameBufferId, w, h, main.frameBufferId, w, h, false);
+            PostProcessSwapChain.blitColor(output.frameBufferId, w, h, main.frameBufferId, w, h, false);
             main.bindWrite(true);
             active = true;
-        } catch (Throwable ignored) {
+        } catch (RuntimeException ex) {
             active = false;
-        }
-    }
-
-    private static float findWaterLevel(Minecraft mc, Vector3f camPos, boolean underwater) {
-        if (mc.level != null) {
-            int bx = (int) Math.floor(camPos.x);
-            int bz = (int) Math.floor(camPos.z);
-            int startY = (int) Math.floor(camPos.y);
-            BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-            if (underwater) {
-                for (int dy = 0; dy <= 10; dy++) {
-                    mpos.set(bx, startY + dy, bz);
-                    if (!mc.level.getFluidState(mpos).is(FluidTags.WATER)) {
-                        return (startY + dy - 1) + 0.88f;
-                    }
-                }
-            } else if (mc.hitResult != null && mc.hitResult.getLocation() != null) {
-                Vec3 hit = mc.hitResult.getLocation();
-                int hx = (int) Math.floor(hit.x);
-                int hy = (int) Math.floor(hit.y);
-                int hz = (int) Math.floor(hit.z);
-                for (int dy = 1; dy >= -1; dy--) {
-                    mpos.set(hx, hy + dy, hz);
-                    if (mc.level.getFluidState(mpos).is(FluidTags.WATER)) {
-                        return (hy + dy) + 0.88f;
-                    }
-                }
+            if (!hadError) {
+                hadError = true;
+                LivingHorizonsLuxMod.LOGGER.warn("Unable to draw GPU caustics", ex);
             }
         }
-        return mc.level.getSeaLevel() - 0.12f;
     }
 
     public void releaseResources() {
+        waterMask.destroy();
         swapChain.destroyAll();
         shader.destroy();
         active = false;
+        hadError = false;
     }
 }

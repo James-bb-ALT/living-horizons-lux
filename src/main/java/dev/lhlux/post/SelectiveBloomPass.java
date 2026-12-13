@@ -59,6 +59,7 @@ public final class SelectiveBloomPass {
         if ((!cfg.bloomEnabled && !cfg.rimLightingEnabled)
                 || mc.level == null
                 || !ModCompat.isLivingHorizonsActive()
+                || Minecraft.useShaderTransparency()
                 || ModCompat.isExternalShaderPackActive()) {
             active = false;
             return;
@@ -88,10 +89,6 @@ public final class SelectiveBloomPass {
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
 
-            // Copy scene color to a stable read buffer so we can safely composite back to main
-            TextureTarget sceneCopy = swapChain.getOrCreate("scene_copy", w, h, false, GL11.GL_LINEAR);
-            PostProcessSwapChain.blitColor(main.frameBufferId, w, h, sceneCopy.frameBufferId, w, h, false);
-
             TextureTarget[] down = new TextureTarget[PYRAMID_LEVELS];
             for (int i = 0; i < PYRAMID_LEVELS; i++) {
                 int lw = Math.max(1, w >> (i + 1));
@@ -103,7 +100,7 @@ public final class SelectiveBloomPass {
                 // 1. Selective extract into half-res target
                 down[0].bindWrite(true);
                 extractShader.bind();
-                extractShader.bindTexture("SceneSampler", 0, sceneCopy.getColorTextureId());
+                extractShader.bindTexture("SceneSampler", 0, main.getColorTextureId());
                 extractShader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
                 extractShader.setFloat("Threshold", cfg.bloomThreshold);
                 extractShader.setFloat("MaxDistance", cfg.dhDepthCompat ? cfg.bloomMaxDistance : 1024.0f);
@@ -141,10 +138,11 @@ public final class SelectiveBloomPass {
                 down[0].clear(Minecraft.ON_OSX);
             }
 
-            // 4. Composite bloom + optional rim lighting back to main target
-            main.bindWrite(true);
+            // Read main depth only while drawing to a different, color-only target.
+            TextureTarget composite = swapChain.getOrCreate("bloom_composite", w, h, false, GL11.GL_NEAREST);
+            composite.bindWrite(true);
             compositeShader.bind();
-            compositeShader.bindTexture("SceneSampler", 0, sceneCopy.getColorTextureId());
+            compositeShader.bindTexture("SceneSampler", 0, main.getColorTextureId());
             compositeShader.bindTexture("BloomSampler", 1, down[0].getColorTextureId());
             compositeShader.bindTexture("DepthSampler", 2, main.getDepthTextureId());
             compositeShader.setVec2("SceneTexelSize", 1.0f / w, 1.0f / h);
@@ -153,6 +151,7 @@ public final class SelectiveBloomPass {
             compositeShader.setFloat("RimStrength", cfg.rimLightingStrength);
             compositeShader.setFloat("DaylightFactor", FrameMatrixCache.get().daylightFactor());
             PostProcessSwapChain.drawFullscreenQuad();
+            PostProcessSwapChain.blitColor(composite.frameBufferId, w, h, main.frameBufferId, w, h, false);
 
             active = true;
         } catch (Throwable t) {

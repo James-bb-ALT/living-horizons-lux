@@ -111,6 +111,16 @@ public final class ColoredLightPropagator {
         }
     }
 
+    void reseedFromNeighbors(ColoredLightStorage storage, int x, int y, int z) {
+        for (int direction = 0; direction < 6; direction++) {
+            int nx = x + DX[direction], ny = y + DY[direction], nz = z + DZ[direction];
+            int value = storage.getLight(nx, ny, nz);
+            if (Rgb4Color.maxComponent(value) > 1) {
+                enqueueIncrease(nx, ny, nz, value);
+            }
+        }
+    }
+
     public int propagate(ColoredLightStorage storage, BlockQuery query, int maxSteps, DirtySectionSink dirtySink) {
         int steps = 0;
 

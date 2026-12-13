@@ -1,10 +1,13 @@
 package dev.lhlux.mixin.lh;
 
 import dev.lhlux.compat.ModCompat;
+import dev.lhlux.compat.DhAtmosphere;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.shadows.CascadedShadowEngine;
+import dev.lhlux.post.SunlitWater;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.material.FogType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -29,7 +32,14 @@ public abstract class LivingHorizonsWorldLightMixin {
     private static void lhlux$skipOnSyntheticFrame(Minecraft mc, float partialTick, CallbackInfo ci) {
         if (FrameGenSystem.get().isCurrentFrameSynthetic()) {
             ci.cancel();
+        } else {
+            DhAtmosphere.enterWorldLight();
         }
+    }
+
+    @Inject(method = "apply", at = @At("RETURN"))
+    private static void lhlux$endWorldLight(Minecraft mc, float partialTick, CallbackInfo ci) {
+        DhAtmosphere.exitWorldLight();
     }
 
     @Inject(method = "upload", at = @At("HEAD"))
@@ -55,7 +65,15 @@ public abstract class LivingHorizonsWorldLightMixin {
         }
 
         // 2. Water caustics toggle (retire LH CPU-backed caustics when disabled or replaced by 100% GPU caustics)
-        if (!cfg.waterCausticsEnabled || cfg.gpuWaterCausticsEnabled) {
+        var camera = mc.gameRenderer.getMainCamera();
+        boolean submergedWithoutSun = false;
+        if (cfg.waterCausticsEnabled && !cfg.gpuWaterCausticsEnabled
+                && mc.level != null && camera.isInitialized() && camera.getFluidInCamera() == FogType.WATER) {
+            var eye = camera.getPosition();
+            submergedWithoutSun = !SunlitWater.cameraCanSeeSun(mc.level, eye.x, eye.y, eye.z);
+        }
+        if (!cfg.waterCausticsEnabled || cfg.gpuWaterCausticsEnabled
+                || submergedWithoutSun) {
             texels[9] &= 0x00FFFFFF;
         }
 

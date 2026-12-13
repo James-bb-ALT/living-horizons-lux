@@ -6,6 +6,8 @@ import dev.lhlux.LivingHorizonsLuxMod;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.shader.LivingHorizonsWorldLightShaderPatcher;
+import dev.lhlux.shader.DhAtmosphereShaderPatch;
+import dev.lhlux.shader.CausticShaderPatch;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -36,17 +38,22 @@ public abstract class ProgramShaderPatchMixin {
     ) {
         if (stream == null
                 || type != Program.Type.FRAGMENT
-                || !"livinghorizons_world_light".equals(name)
-                || !LuxAddonConfig.get().wavifyCompatEnabled
-                || !ModCompat.isWavifyLoaded()) {
+                || !"livinghorizons_world_light".equals(name)) {
             return stream;
         }
         try {
             String src = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            String patched = LivingHorizonsWorldLightShaderPatcher.patchForWavify(src);
+            String patched = src;
+            if (LuxAddonConfig.get().wavifyCompatEnabled && ModCompat.isWavifyLoaded()) {
+                patched = LivingHorizonsWorldLightShaderPatcher.patchForWavify(src);
+            }
             if (!patched.equals(src)) {
                 LivingHorizonsLuxMod.LOGGER.info("Patched livinghorizons_world_light.fsh for Wavify 3D wave glitter compatibility");
             }
+            if (ModCompat.isDistantHorizonsLoaded()) {
+                patched = DhAtmosphereShaderPatch.apply(patched);
+            }
+            patched = CausticShaderPatch.apply(patched);
             return new ByteArrayInputStream(patched.getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) {
             LivingHorizonsLuxMod.LOGGER.warn("Failed to patch livinghorizons_world_light.fsh for Wavify", t);

@@ -31,6 +31,9 @@ public final class LivingHorizonsLuxMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        if ("dev.lhlux.mixin.client.VanillaColorLightMixin".equals(mixinClassName)) {
+            return !hasEmbeddium;
+        }
         if (mixinClassName.startsWith("dev.lhlux.mixin.embeddium.")) {
             return hasEmbeddium;
         }

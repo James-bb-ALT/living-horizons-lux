@@ -3,7 +3,6 @@ package dev.lhlux.mixin.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.lhlux.coloredlight.ColoredLightEngine;
-import dev.lhlux.compat.ModCompat;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.BlockPos;
@@ -12,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Fallback per-block RGB colored lighting for Vanilla rendering when Embeddium is absent.
@@ -20,17 +19,16 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(ModelBlockRenderer.class)
 public abstract class VanillaColorLightMixin {
     @Unique
-    private final float[] lhlux$tintScratch = new float[3];
+    private static final ThreadLocal<float[]> lhlux$tintScratch = ThreadLocal.withInitial(() -> new float[3]);
 
-    @ModifyVariable(
+    @Redirect(
             method = "putQuadData",
-            at = @At("HEAD"),
-            argsOnly = true,
-            ordinal = 0,
-            require = 0
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/VertexConsumer;putBulkData(Lcom/mojang/blaze3d/vertex/PoseStack$Pose;Lnet/minecraft/client/renderer/block/model/BakedQuad;[FFFF[IIZ)V")
     )
-    private float lhlux$tintRed(
-            float r,
+    private void lhlux$tintQuad(
+            VertexConsumer receiver,
+            PoseStack.Pose facePose, BakedQuad face, float[] brightness,
+            float red, float green, float blue, int[] lights, int faceOverlay, boolean readExistingColor,
             BlockAndTintGetter level,
             BlockState state,
             BlockPos pos,
@@ -41,18 +39,23 @@ public abstract class VanillaColorLightMixin {
             int l0, int l1, int l2, int l3,
             int overlay
     ) {
-        if (ModCompat.isEmbeddiumLoaded() || !ColoredLightEngine.get().isActive()) {
-            return r;
+        if (ColoredLightEngine.get().isActive()) {
+            int blockLight = Math.max(
+                    Math.max((l0 >>> 4) & 0xF, (l1 >>> 4) & 0xF),
+                    Math.max((l2 >>> 4) & 0xF, (l3 >>> 4) & 0xF)
+            );
+            if (blockLight != 0) {
+                int skyLight = Math.max(
+                        Math.max((l0 >>> 20) & 0xF, (l1 >>> 20) & 0xF),
+                        Math.max((l2 >>> 20) & 0xF, (l3 >>> 20) & 0xF)
+                );
+                float[] tint = lhlux$tintScratch.get();
+                ColoredLightEngine.get().sampleTintMultiplier(pos, face.getDirection(), blockLight, skyLight, tint);
+                red *= tint[0];
+                green *= tint[1];
+                blue *= tint[2];
+            }
         }
-        int blockLight = Math.max(
-                Math.max((l0 >>> 4) & 0xF, (l1 >>> 4) & 0xF),
-                Math.max((l2 >>> 4) & 0xF, (l3 >>> 4) & 0xF)
-        );
-        int skyLight = Math.max(
-                Math.max((l0 >>> 20) & 0xF, (l1 >>> 20) & 0xF),
-                Math.max((l2 >>> 20) & 0xF, (l3 >>> 20) & 0xF)
-        );
-        ColoredLightEngine.get().sampleTintMultiplier(level, pos, blockLight, skyLight, lhlux$tintScratch);
-        return Math.min(1.0f, r * lhlux$tintScratch[0]);
+        receiver.putBulkData(facePose, face, brightness, red, green, blue, lights, faceOverlay, readExistingColor);
     }
 }

@@ -13,6 +13,8 @@ uniform sampler2D SceneSampler;
 uniform sampler2D DepthSampler;
 uniform mat4 InvViewProj;
 uniform ivec2 ImageSize;
+uniform ivec2 RegionOffset;
+uniform ivec2 RegionSize;
 uniform int LightCount;
 uniform float GlobalIntensity;
 uniform float Saturation;
@@ -40,8 +42,9 @@ void main() {
     memoryBarrierShared();
     barrier();
 
-    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
-    bool inBounds = px.x < ImageSize.x && px.y < ImageSize.y;
+    ivec2 localPx = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 px = RegionOffset + localPx;
+    bool inBounds = all(lessThan(localPx, RegionSize));
     vec4 scene = vec4(0.0);
     float depth = 1.0;
     vec3 worldPos = vec3(0.0);
