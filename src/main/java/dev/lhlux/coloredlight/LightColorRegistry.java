@@ -103,13 +103,13 @@ public final class LightColorRegistry {
         putEmit(Blocks.OCHRE_FROGLIGHT, 15, 13, 7);
 
         // Soul / Cyan / Ocean / Magic
-        putEmit(Blocks.SOUL_TORCH, 4, 13, 15);
-        putEmit(Blocks.SOUL_WALL_TORCH, 4, 13, 15);
-        putEmit(Blocks.SOUL_LANTERN, 4, 13, 15);
-        putEmit(Blocks.SOUL_CAMPFIRE, 4, 13, 15);
-        putEmit(Blocks.SOUL_FIRE, 4, 13, 15);
-        putEmit(Blocks.SEA_LANTERN, 7, 14, 15);
-        putEmit(Blocks.CONDUIT, 6, 14, 15);
+        putEmit(Blocks.SOUL_TORCH, 1, 9, 15);
+        putEmit(Blocks.SOUL_WALL_TORCH, 1, 9, 15);
+        putEmit(Blocks.SOUL_LANTERN, 1, 9, 15);
+        putEmit(Blocks.SOUL_CAMPFIRE, 1, 9, 15);
+        putEmit(Blocks.SOUL_FIRE, 1, 9, 15);
+        putEmit(Blocks.SEA_LANTERN, 3, 11, 15);
+        putEmit(Blocks.CONDUIT, 2, 11, 15);
         putEmit(Blocks.BEACON, 10, 15, 15);
         putEmit(Blocks.END_ROD, 14, 14, 15);
         putEmit(Blocks.VERDANT_FROGLIGHT, 8, 15, 10);
@@ -118,10 +118,10 @@ public final class LightColorRegistry {
         putEmit(Blocks.SCULK_CATALYST, 3, 10, 13);
 
         // Redstone / Nether / Crimson / Purple
-        putEmit(Blocks.REDSTONE_TORCH, 15, 3, 2);
-        putEmit(Blocks.REDSTONE_WALL_TORCH, 15, 3, 2);
-        putEmit(Blocks.REDSTONE_ORE, 14, 3, 2);
-        putEmit(Blocks.DEEPSLATE_REDSTONE_ORE, 14, 3, 2);
+        putEmit(Blocks.REDSTONE_TORCH, 15, 1, 1);
+        putEmit(Blocks.REDSTONE_WALL_TORCH, 15, 1, 1);
+        putEmit(Blocks.REDSTONE_ORE, 15, 1, 1);
+        putEmit(Blocks.DEEPSLATE_REDSTONE_ORE, 15, 1, 1);
         putEmit(Blocks.REDSTONE_LAMP, 15, 11, 6);
         putEmit(Blocks.AMETHYST_CLUSTER, 12, 6, 15);
         putEmit(Blocks.LARGE_AMETHYST_BUD, 11, 5, 14);

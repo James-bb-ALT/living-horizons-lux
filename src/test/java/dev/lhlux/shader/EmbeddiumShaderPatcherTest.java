@@ -91,6 +91,9 @@ class EmbeddiumShaderPatcherTest {
         assertTrue(patchedFsh.contains("uniform sampler2DShadow u_LhLuxFarShadow;"));
         assertTrue(patchedFsh.contains("lhlux_sample_pcf(sampler2DShadow depthMap"));
         assertTrue(patchedFsh.contains("lhlux_sample_rgss(u_BlockTex, v_TexCoord, v_MaterialMipBias)"));
+        assertTrue(patchedFsh.contains("textureSize(tex, 0)"));
+        assertTrue(patchedFsh.contains("textureGrad(tex, tapUv"));
+        assertTrue(patchedFsh.contains("vec3 neutralized = mix(baseColor, vec3(baseLuma)"));
         assertTrue(patchedFsh.contains("uniform sampler2D u_LhLuxLightVolA;"));
         assertTrue(patchedFsh.contains("lhlux_apply_colored_light(diffuseColor.rgb) * lhlux_compute_shadow();"));
         assertTrue(patchedFsh.indexOf("lhlux_apply_colored_light(diffuseColor.rgb)") < patchedFsh.indexOf("fragColor = _linearFog("));
