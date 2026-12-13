@@ -1,4 +1,8 @@
 {
+  "screen.livinghorizons_lux.tab.biome_ambience": "Biomas",
+  "screen.livinghorizons_lux.section.biome_ambience": "Partículas ambientais por bioma",
+  "option.livinghorizons_lux.biomeAmbientParticles": "Partículas extras de bioma",
+  "option.livinghorizons_lux.biomeAmbientDensity": "Densidade das partículas",
   "key.categories.livinghorizons_lux": "Living Horizons: Lux",
   "key.livinghorizons_lux.open_config": "Abrir Configurações do Lux",
 

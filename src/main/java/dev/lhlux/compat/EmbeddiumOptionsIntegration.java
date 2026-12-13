@@ -149,10 +149,10 @@ public final class EmbeddiumOptionsIntegration {
                         c -> Math.round(c.biomeFogDensity * 100f), (c, v) -> c.biomeFogDensity = v / 100f))
                 .add(boolOpt(storage, "astro_sky_enabled", "option.livinghorizons_lux.astroSkyEnabled", OptionImpact.LOW,
                         c -> c.astroSkyEnabled, (c, v) -> c.astroSkyEnabled = v))
-                .add(boolOpt(storage, "ambient_particles_enabled", "option.livinghorizons_lux.ambientParticlesEnabled", OptionImpact.LOW,
-                        c -> c.ambientParticlesEnabled, (c, v) -> c.ambientParticlesEnabled = v))
-                .add(pctSlider(storage, "ambient_particle_density", "option.livinghorizons_lux.ambientParticleDensity", 10, 250, 10,
-                        c -> Math.round(c.ambientParticleDensity * 100f), (c, v) -> c.ambientParticleDensity = v / 100f))
+                .add(boolOpt(storage, "ambient_particles_enabled", "option.livinghorizons_lux.biomeAmbientParticles", OptionImpact.LOW,
+                        c -> c.biomeAmbientParticles, (c, v) -> c.biomeAmbientParticles = v))
+                .add(pctSlider(storage, "ambient_particle_density", "option.livinghorizons_lux.biomeAmbientDensity", 0, 200, 10,
+                        c -> Math.round(c.biomeAmbientDensity * 100f), (c, v) -> c.biomeAmbientDensity = v / 100f))
                 .build());
 
         // 2. Water & Post

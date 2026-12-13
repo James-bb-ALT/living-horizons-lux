@@ -23,7 +23,8 @@ public final class LuxAddonConfigScreen extends Screen {
         PERFORMANCE("screen.livinghorizons_lux.tab.performance"),
         COMPAT("screen.livinghorizons_lux.tab.compat"),
         EXPERIMENTAL("screen.livinghorizons_lux.tab.experimental"),
-        PRESETS("screen.livinghorizons_lux.tab.presets");
+        PRESETS("screen.livinghorizons_lux.tab.presets"),
+        BIOME_AMBIENCE("screen.livinghorizons_lux.tab.biome_ambience");
 
         final String key;
 
@@ -50,7 +51,7 @@ public final class LuxAddonConfigScreen extends Screen {
         sectionLabels.clear();
 
         Tab[] tabs = Tab.values();
-        int tabWidth = Math.min(96, Math.max(50, (width - 24) / tabs.length - 4));
+        int tabWidth = Math.min(96, Math.max(32, (width - 24) / tabs.length - 4));
         int totalTabW = tabs.length * tabWidth + (tabs.length - 1) * 4;
         int startX = (width - totalTabW) / 2;
 
@@ -141,10 +142,6 @@ public final class LuxAddonConfigScreen extends Screen {
                     addSlider(leftX, ly, halfW, "option.livinghorizons_lux.cloudCoverage", 0.1f, 1.0f, cfg.cloudCoverage,
                             v -> cfg.cloudCoverage = v, v -> Math.round(v * 100) + "%");
                     addToggle(rightX, ry, halfW, "option.livinghorizons_lux.astroSkyEnabled", cfg.astroSkyEnabled, v -> cfg.astroSkyEnabled = v);
-                    ly += row; ry += row;
-                    addToggle(leftX, ly, halfW, "option.livinghorizons_lux.ambientParticlesEnabled", cfg.ambientParticlesEnabled, v -> cfg.ambientParticlesEnabled = v);
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.ambientParticleDensity", 0.1f, 2.5f, cfg.ambientParticleDensity,
-                            v -> cfg.ambientParticleDensity = v, v -> Math.round(v * 100) + "%");
                 } else {
                     int cy = y;
                     addRenderableWidget(Button.builder(
@@ -171,9 +168,14 @@ public final class LuxAddonConfigScreen extends Screen {
                     addToggle(x, cy, colW, "option.livinghorizons_lux.biomeFogEnabled", cfg.biomeFogEnabled, v -> cfg.biomeFogEnabled = v);
                     cy += row;
                     addToggle(x, cy, colW, "option.livinghorizons_lux.astroSkyEnabled", cfg.astroSkyEnabled, v -> cfg.astroSkyEnabled = v);
-                    cy += row;
-                    addToggle(x, cy, colW, "option.livinghorizons_lux.ambientParticlesEnabled", cfg.ambientParticlesEnabled, v -> cfg.ambientParticlesEnabled = v);
                 }
+            }
+            case BIOME_AMBIENCE -> {
+                addSection(width / 2, y, Component.translatable("screen.livinghorizons_lux.section.biome_ambience"), 0xBDEDB8, true);
+                addToggle(x, y + 16, colW, "option.livinghorizons_lux.biomeAmbientParticles",
+                        cfg.biomeAmbientParticles, v -> cfg.biomeAmbientParticles = v);
+                addSlider(x, y + 16 + row, colW, "option.livinghorizons_lux.biomeAmbientDensity", 0f, 2f,
+                        cfg.biomeAmbientDensity, v -> cfg.biomeAmbientDensity = v, v -> Math.round(v * 100) + "%");
             }
             case COLORED_LIGHT -> {
                 if (twoCol) {

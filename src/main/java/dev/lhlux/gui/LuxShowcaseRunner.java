@@ -261,8 +261,8 @@ public final class LuxShowcaseRunner {
                 cfg.biomeFogDensity = 1.45f;
                 cfg.biomeFogHeightFalloff = 0.85f;
                 cfg.biomeFogSunScattering = 1.3f;
-                cfg.ambientParticlesEnabled = true;
-                cfg.ambientParticleDensity = 2.0f;
+                cfg.biomeAmbientParticles = true;
+                cfg.biomeAmbientDensity = 2.0f;
                 LivingHorizonsLuxMod.onConfigChanged();
             }
             case 7 -> {

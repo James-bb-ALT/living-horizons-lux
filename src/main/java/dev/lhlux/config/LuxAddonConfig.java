@@ -26,6 +26,10 @@ public final class LuxAddonConfig {
         LOW_END_FRAMEGEN
     }
 
+    // Decorative local particles in addition to native biome effects.
+    public boolean biomeAmbientParticles = true;
+    public float biomeAmbientDensity = 1.0f;
+
     // Shadows (Cascaded Shadow Maps - Experimental)
     public boolean csmEnabled = false;
     public int shadowResolution = 1536;
@@ -116,8 +120,6 @@ public final class LuxAddonConfig {
     public float astroStarBrightness = 1.15f;
     public float astroNebulaIntensity = 0.85f;
     public boolean astroShootingStarsEnabled = true;
-    public boolean ambientParticlesEnabled = true;
-    public float ambientParticleDensity = 0.8f;
 
     // OpenCL GPU Compute & Mod Integrations
     public boolean openClComputeEnabled = true;
@@ -259,6 +261,8 @@ public final class LuxAddonConfig {
     }
 
     private void copyFrom(LuxAddonConfig other) {
+        this.biomeAmbientParticles = other.biomeAmbientParticles;
+        this.biomeAmbientDensity = other.biomeAmbientDensity;
         this.csmEnabled = other.csmEnabled;
         this.shadowResolution = other.shadowResolution;
         this.nearCascadeDistance = other.nearCascadeDistance;
@@ -341,8 +345,6 @@ public final class LuxAddonConfig {
         this.astroStarBrightness = other.astroStarBrightness;
         this.astroNebulaIntensity = other.astroNebulaIntensity;
         this.astroShootingStarsEnabled = other.astroShootingStarsEnabled;
-        this.ambientParticlesEnabled = other.ambientParticlesEnabled;
-        this.ambientParticleDensity = other.ambientParticleDensity;
 
         this.openClComputeEnabled = other.openClComputeEnabled;
         this.immersiveWindCompatEnabled = other.immersiveWindCompatEnabled;
@@ -362,6 +364,7 @@ public final class LuxAddonConfig {
     }
 
     public LuxAddonConfig sanitize() {
+        biomeAmbientDensity = Float.isFinite(biomeAmbientDensity) ? clampFloat(biomeAmbientDensity, 0f, 2f) : 1f;
         shadowResolution = clampInt(shadowResolution, 512, 4096);
         nearCascadeDistance = clampFloat(nearCascadeDistance, 16.0f, 128.0f);
         farCascadeDistance = clampFloat(farCascadeDistance, Math.max(nearCascadeDistance + 16.0f, 48.0f), 320.0f);
@@ -413,7 +416,6 @@ public final class LuxAddonConfig {
         biomeFogSunScattering = clampFloat(biomeFogSunScattering, 0.0f, 2.0f);
         astroStarBrightness = clampFloat(astroStarBrightness, 0.2f, 2.5f);
         astroNebulaIntensity = clampFloat(astroNebulaIntensity, 0.0f, 2.0f);
-        ambientParticleDensity = clampFloat(ambientParticleDensity, 0.1f, 2.5f);
 
         gpuWaterCausticsStrength = clampFloat(gpuWaterCausticsStrength, 0.0f, 1.5f);
         if (upscalerMode == null) {

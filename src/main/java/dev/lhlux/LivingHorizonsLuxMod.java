@@ -2,6 +2,7 @@ package dev.lhlux;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.lhlux.ambient.BiomeAmbientParticles;
 import dev.lhlux.atmosphere.BiomeFogPass;
 import dev.lhlux.clouds.GpuCloudPass;
 import dev.lhlux.coloredlight.ColoredLightEngine;
@@ -18,7 +19,6 @@ import dev.lhlux.gpu.LuxOpenClRuntime;
 import dev.lhlux.gui.LuxAddonConfigScreen;
 import dev.lhlux.gui.LuxDebugHud;
 import dev.lhlux.gui.LuxShowcaseRunner;
-import dev.lhlux.particles.AmbientParticleSystem;
 import dev.lhlux.post.ColorGradingPass;
 import dev.lhlux.post.GpuWaterCausticsPass;
 import dev.lhlux.post.SelectiveBloomPass;
@@ -130,7 +130,7 @@ public final class LivingHorizonsLuxMod {
         LuxShowcaseRunner.tick(mc);
         if (mc.level != null) {
             WindIntegration.update(mc);
-            AmbientParticleSystem.get().tick(mc);
+            BiomeAmbientParticles.tick(mc);
             ColoredLightVolume.get().tickClient(mc.level, FrameMatrixCache.get().cameraPos());
             if (!ModCompat.isEmbeddiumLoaded()) {
                 ColoredLightEngine.get().tickClient(mc.level);
