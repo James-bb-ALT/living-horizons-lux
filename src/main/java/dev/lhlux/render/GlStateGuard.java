@@ -32,6 +32,7 @@ public final class GlStateGuard implements AutoCloseable {
     private int prevTex1;
     private int prevTex2;
     private int prevTex3;
+    private final int[] extraTextures;
     private final int vpX;
     private final int vpY;
     private final int vpW;
@@ -58,7 +59,8 @@ public final class GlStateGuard implements AutoCloseable {
         this.prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
         this.prevActiveTexture = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
 
-        if ((textureUnitMask & UNITS_0123) != 0) {
+        this.extraTextures = (textureUnitMask & 0x70) != 0 ? new int[3] : null;
+        if (textureUnitMask != 0) {
             if ((textureUnitMask & UNIT_0) != 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 this.prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
@@ -74,6 +76,14 @@ public final class GlStateGuard implements AutoCloseable {
             if ((textureUnitMask & UNIT_3) != 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE3);
                 this.prevTex3 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            }
+            if (extraTextures != null) {
+                for (int i = 4; i <= 6; i++) {
+                    if ((unitMask & (1 << i)) != 0) {
+                        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + i);
+                        extraTextures[i - 4] = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                    }
+                }
             }
             GlStateManager._activeTexture(this.prevActiveTexture);
         }
@@ -112,7 +122,7 @@ public final class GlStateGuard implements AutoCloseable {
         GlStateManager._glUseProgram(prevProgram);
         GL30.glBindVertexArray(prevVao);
 
-        if ((unitMask & UNITS_0123) != 0) {
+        if (unitMask != 0) {
             if ((unitMask & UNIT_0) != 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE0);
                 GlStateManager._bindTexture(prevTex0);
@@ -128,6 +138,14 @@ public final class GlStateGuard implements AutoCloseable {
             if ((unitMask & UNIT_3) != 0) {
                 GlStateManager._activeTexture(GL13.GL_TEXTURE3);
                 GlStateManager._bindTexture(prevTex3);
+            }
+            if (extraTextures != null) {
+                for (int i = 4; i <= 6; i++) {
+                    if ((unitMask & (1 << i)) != 0) {
+                        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + i);
+                        GlStateManager._bindTexture(extraTextures[i - 4]);
+                    }
+                }
             }
             GlStateManager._activeTexture(prevActiveTexture);
         }

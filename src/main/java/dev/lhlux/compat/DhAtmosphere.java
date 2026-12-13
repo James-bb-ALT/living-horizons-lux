@@ -4,7 +4,6 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.LivingHorizonsLuxMod;
 import dev.lhlux.config.LuxAddonConfig;
-import dev.lhlux.framegen.FrameGenSystem;
 import dev.lhlux.post.SpatialResolutionScaler;
 import net.minecraft.client.Minecraft;
 import java.util.HashMap;
@@ -63,7 +62,6 @@ public final class DhAtmosphere {
     public static boolean allowed() {
         if (!LuxAddonConfig.get().dhAtmosphere || !ModCompat.isLivingHorizonsActive()
                 || ModCompat.isExternalShaderPackActive()
-                || FrameGenSystem.get().isCurrentFrameSynthetic()
                 || SpatialResolutionScaler.get().isWorldPassActive()) return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !mc.level.dimensionType().hasSkyLight()

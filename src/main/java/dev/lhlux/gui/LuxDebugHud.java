@@ -45,11 +45,10 @@ public final class LuxDebugHud {
         sb.append(" Bloom:").append(SelectiveBloomPass.get().isActive() ? "ON" : "OFF");
         sb.append(" LSR:").append(SpatialResolutionScaler.get().statusLine());
         if (cfg.frameGenMode.isEnabled()) {
-            int fgFps = FrameGenSystem.get().reportedGeneratedFps();
-            sb.append(" FG:").append(FrameGenSystem.get().isGuardedByDh() ? "DH-Guard" : cfg.frameGenMode.name());
-            if (fgFps > 0) {
-                sb.append("(").append(fgFps).append("fps)");
-            }
+            FrameGenSystem fg = FrameGenSystem.get();
+            sb.append(" FG:").append(cfg.frameGenMode.name()).append(" [").append(fg.status())
+                    .append("; ").append(fg.reportedRealFps()).append(" real + ")
+                    .append(fg.reportedGeneratedFps()).append(" generated/s]");
         }
         if (ModCompat.isDistantHorizonsLoaded()) {
             sb.append(" DH:").append(DistantHorizonsCompat.isDistantHorizonsRenderingActive() ? "Compat" : "Idle");

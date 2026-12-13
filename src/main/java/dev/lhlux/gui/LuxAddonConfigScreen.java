@@ -405,7 +405,8 @@ public final class LuxAddonConfigScreen extends Screen {
                     ry += row;
                     addRenderableWidget(Button.builder(
                             Component.translatable("option.livinghorizons_lux.frameGenMode")
-                                    .append(": " + cfg.frameGenMode.label()),
+                                    .append(": ").append(Component.translatable("framegen.livinghorizons_lux." +
+                                            cfg.frameGenMode.translationKey())),
                             b -> {
                                 cfg.frameGenMode = cfg.frameGenMode.next();
                                 LivingHorizonsLuxMod.onConfigChanged();
@@ -413,8 +414,8 @@ public final class LuxAddonConfigScreen extends Screen {
                             }
                     ).bounds(rightX, ry, halfW, 20).build());
                     ry += row;
-                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.frameGenTargetFps", 30f, 240f, cfg.frameGenTargetFps,
-                            v -> cfg.frameGenTargetFps = Math.round(v), v -> Math.round(v) + " FPS");
+                    addSlider(rightX, ry, halfW, "option.livinghorizons_lux.frameGenMaxCameraSnapDegrees", 5f, 45f, cfg.frameGenMaxCameraSnapDegrees,
+                            v -> cfg.frameGenMaxCameraSnapDegrees = Math.round(v), v -> Math.round(v) + " deg");
                 } else {
                     addToggle(x, ey, colW, "option.livinghorizons_lux.csmEnabled", cfg.csmEnabled, v -> cfg.csmEnabled = v);
                     ey += row;
@@ -431,7 +432,8 @@ public final class LuxAddonConfigScreen extends Screen {
                     ey += row;
                     addRenderableWidget(Button.builder(
                             Component.translatable("option.livinghorizons_lux.frameGenMode")
-                                    .append(": " + cfg.frameGenMode.label()),
+                                    .append(": ").append(Component.translatable("framegen.livinghorizons_lux." +
+                                            cfg.frameGenMode.translationKey())),
                             b -> {
                                 cfg.frameGenMode = cfg.frameGenMode.next();
                                 LivingHorizonsLuxMod.onConfigChanged();

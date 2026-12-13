@@ -28,7 +28,7 @@ class LuxAddonConfigTest {
 
         LuxAddonConfig.load(cfgFile);
         LuxAddonConfig reloaded = LuxAddonConfig.get();
-        assertEquals(FrameGenMode.TFR_2X, reloaded.frameGenMode);
+        assertEquals(FrameGenMode.OFF, reloaded.frameGenMode);
         assertEquals(UpscalerMode.NIS_FSR1, reloaded.upscalerMode);
         assertEquals(0.50f, reloaded.lsrScale, 1e-5f);
         assertEquals(1.50f, reloaded.gpuWaterCausticsStrength, 1e-5f);

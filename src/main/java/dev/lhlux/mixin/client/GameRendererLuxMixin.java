@@ -56,16 +56,13 @@ public abstract class GameRendererLuxMixin {
         lhlux$postWorldDoneThisFrame = true;
 
         Minecraft mc = Minecraft.getInstance();
-        if (FrameGenSystem.get().isCurrentFrameSynthetic()) {
-            return;
-        }
         try {
             SelectiveBloomPass.get().apply(mc);
             ColorGradingPass.get().apply(mc);
             if (SpatialResolutionScaler.get().isWorldPassActive()) {
                 SpatialResolutionScaler.get().finishWorldRender(mc);
             }
-            FrameGenSystem.get().captureRealWorldFrame(mc);
+            FrameGenSystem.get().captureWorldColor(mc);
         } finally {
             if (SpatialResolutionScaler.get().isWorldPassActive()) {
                 SpatialResolutionScaler.get().restoreNativeTarget(mc);

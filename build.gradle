@@ -96,6 +96,7 @@ dependencies {
 jarJar.enable()
 
 tasks.named('processResources', ProcessResources).configure {
+    exclude 'natives/**'
     var replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: '[1.20.1,1.21)',
