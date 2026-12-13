@@ -177,6 +177,7 @@ public final class LivingHorizonsLuxMod {
         CascadedShadowEngine.get().onConfigChanged();
         GpuShadowCompositePass.get().releaseResources();
         ColoredLightEngine.get().onConfigChanged();
+        ColoredLightVolume.get().markDirty();
         GpuDynamicColoredLightPass.get().onConfigChanged();
         GpuWaterCausticsPass.get().onConfigChanged();
         SelectiveBloomPass.get().onConfigChanged();

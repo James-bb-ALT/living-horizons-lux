@@ -8,14 +8,15 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.EmptyBlockGetter;
-import net.minecraft.world.level.LightLayer;
+import com.mojang.blaze3d.platform.GlStateManager;
+import dev.lhlux.LivingHorizonsLuxMod;
+import dev.lhlux.render.GlStateGuard;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -41,14 +42,30 @@ public final class ColoredLightVolume {
 
     private static final int MAX_LEVEL = 15;
     private static final int REBUILD_MOVE_DIST_SQ = 64; // rebuild when camera moves >= 8 blocks
-    private static final long FADE_NANOS = 240_000_000L;
-    private static final long SCAN_BUDGET_NANOS = 1_000_000L; // 1 ms cap per worker pass
+    private static final long FADE_NANOS = 85_000_000L;
+    private final VolumeCompute compute = new VolumeCompute();
+    private volatile boolean computeReady;
+    private boolean computeFailed;
+    private boolean pendingCompute;
+    private boolean terrainBound;
+    private boolean loggedBackend;
+
+    public boolean terrainBound() { return terrainBound && isActive(); }
+    public void confirmTerrainBinding() {
+        if (!loggedTerrain) {
+            LivingHorizonsLuxMod.LOGGER.info("Lux RGB volume bound to Embeddium terrain");
+            loggedTerrain = true;
+        }
+        terrainBound = true;
+    }
+
+    private boolean loggedTerrain;
 
     private static final ColoredLightVolume INSTANCE = new ColoredLightVolume();
 
     // Flat worker scratch arrays (zero per-voxel heap allocations)
     private final byte[] opaque = new byte[CELL_COUNT];
-    private final byte[] sky = new byte[CELL_COUNT];
+
     private final byte[] rVal = new byte[CELL_COUNT];
     private final byte[] gVal = new byte[CELL_COUNT];
     private final byte[] bVal = new byte[CELL_COUNT];
@@ -58,7 +75,8 @@ public final class ColoredLightVolume {
     private final IntArrayList[] buckets = new IntArrayList[MAX_LEVEL + 1];
 
     // Double-buffered CPU->GPU upload staging
-    private final ByteBuffer uploadBuf = BufferUtils.createByteBuffer(CELL_COUNT * 4);
+    private ByteBuffer staging = BufferUtils.createByteBuffer(CELL_COUNT * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    private ByteBuffer uploadBuf = BufferUtils.createByteBuffer(CELL_COUNT * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
     private final Object uploadLock = new Object();
     private volatile boolean pendingUpload;
     private int pendingOriginX;
@@ -147,13 +165,24 @@ public final class ColoredLightVolume {
     public float[] heldColUniform() { return heldColBuf; }
 
     public void markDirty() {
+        // Coalesce bursts of block updates at the next client tick.
         dirtyRequested = true;
-        signalWorker();
+    }
+
+    public void markDirty(int x, int y, int z) {
+        if (currentLevel != null && x >= targetOriginX && x < targetOriginX + SIZE_XZ
+                && y >= targetOriginY && y < targetOriginY + SIZE_Y
+                && z >= targetOriginZ && z < targetOriginZ + SIZE_XZ) markDirty();
+    }
+
+    public void markChunkDirty(int cx, int cz) {
+        if (cx >= (targetOriginX >> 4) && cx <= ((targetOriginX + SIZE_XZ - 1) >> 4)
+                && cz >= (targetOriginZ >> 4) && cz <= ((targetOriginZ + SIZE_XZ - 1) >> 4)) markDirty();
     }
 
     public void tickClient(ClientLevel level, Vector3f camPos) {
         LuxAddonConfig cfg = LuxAddonConfig.get();
-        if (!cfg.coloredLightEnabled || level == null || ModCompat.isExternalShaderPackActive()) {
+        if (!ModCompat.isEmbeddiumLoaded() || !cfg.coloredLightEnabled || level == null || ModCompat.isExternalShaderPackActive()) {
             return;
         }
         if (currentLevel != level) {
@@ -170,7 +199,7 @@ public final class ColoredLightVolume {
         int dx = desiredX - lastBuiltOriginX;
         int dy = desiredY - lastBuiltOriginY;
         int dz = desiredZ - lastBuiltOriginZ;
-        if (lastBuiltOriginX == Integer.MIN_VALUE || (dx * dx + dy * dy + dz * dz) >= REBUILD_MOVE_DIST_SQ) {
+        if (lastBuiltOriginX == Integer.MIN_VALUE || (double) dx * dx + (double) dy * dy + (double) dz * dz >= REBUILD_MOVE_DIST_SQ) {
             targetOriginX = desiredX;
             targetOriginY = desiredY;
             targetOriginZ = desiredZ;
@@ -186,44 +215,74 @@ public final class ColoredLightVolume {
      * and update camera-relative handheld light uniforms.
      */
     public void prepareForRender(Minecraft mc, float partialTick) {
+        terrainBound = false;
+        LuxAddonConfig cfg = LuxAddonConfig.get();
+        if (!cfg.coloredLightEnabled || !ModCompat.isEmbeddiumLoaded() || ModCompat.isExternalShaderPackActive()) return;
+        boolean gpu = cfg.gpuComputeLightingEnabled && !computeFailed && compute.available();
+        if (computeReady != gpu) {
+            computeReady = gpu;
+            markDirty();
+        }
         updateHeldLightUniform(mc, partialTick);
-        if (!pendingUpload) {
-            return;
-        }
-        ensureTextures();
-        if (texA == 0 || texB == 0) {
-            return;
-        }
-        synchronized (uploadLock) {
-            if (!pendingUpload) {
-                return;
-            }
-            if (!hasTexA) {
-                uploadTexture(texA, uploadBuf);
-                originAX = pendingOriginX;
-                originAY = pendingOriginY;
-                originAZ = pendingOriginZ;
-                hasTexA = true;
-            } else {
-                // If previous fade completed, swap B -> A before uploading new B
-                if (hasTexB && blendWeight() >= 0.999f) {
-                    int tmpTex = texA;
+        if (!pendingUpload) return;
+        try (GlStateGuard ignored = new GlStateGuard(GlStateGuard.UNIT_0)) {
+            GlStateManager._activeTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+            ensureTextures();
+            synchronized (uploadLock) {
+                if (!pendingUpload) return;
+                if (pendingCompute && !gpu) {
+                    pendingUpload = false;
+                    markDirty();
+                    return;
+                }
+                // Promote the latest volume unconditionally. Frequent updates used to restart
+                // the blend from the first atlas forever.
+                if (hasTexB) {
+                    int tmp = texA;
                     texA = texB;
-                    texB = tmpTex;
+                    texB = tmp;
                     originAX = originBX;
                     originAY = originBY;
                     originAZ = originBZ;
+                    hasTexB = false;
                 }
-                uploadTexture(texB, uploadBuf);
-                originBX = pendingOriginX;
-                originBY = pendingOriginY;
-                originBZ = pendingOriginZ;
-                hasTexB = true;
-                fadeStartNanos = System.nanoTime();
+                int dst = hasTexA ? texB : texA;
+                uploadTexture(dst, uploadBuf);
+                if (pendingCompute) {
+                    try {
+                        compute.propagate(dst);
+                    } catch (RuntimeException | LinkageError error) {
+                        LivingHorizonsLuxMod.LOGGER.warn("RGB propagation failed, using CPU", error);
+                        computeFailed = true;
+                        computeReady = false;
+                        pendingUpload = false;
+                        markDirty();
+                        return;
+                    }
+                }
+                if (!loggedBackend || pendingCompute != lastGpu) {
+                    loggedBackend = true;
+                    lastGpu = pendingCompute;
+                    LivingHorizonsLuxMod.LOGGER.info("Lux RGB volume uploaded via {}", pendingCompute ? "GPU compute" : "CPU");
+                }
+                if (!hasTexA) {
+                    originAX = pendingOriginX;
+                    originAY = pendingOriginY;
+                    originAZ = pendingOriginZ;
+                    hasTexA = true;
+                } else {
+                    originBX = pendingOriginX;
+                    originBY = pendingOriginY;
+                    originBZ = pendingOriginZ;
+                    hasTexB = true;
+                    fadeStartNanos = System.nanoTime();
+                }
+                pendingUpload = false;
             }
-            pendingUpload = false;
         }
     }
+
+    private boolean lastGpu;
 
     private void updateHeldLightUniform(Minecraft mc, float partialTick) {
         Arrays.fill(heldPosBuf, 0.0f);
@@ -292,33 +351,27 @@ public final class ColoredLightVolume {
             } catch (InterruptedException ignored) {
                 continue;
             }
-            while (dirtyRequested) {
-                ClientLevel level = currentLevel;
-                int gen = generation.get();
-                LuxAddonConfig cfg = LuxAddonConfig.get();
-                if (level == null || !cfg.coloredLightEnabled || ModCompat.isExternalShaderPackActive()) {
-                    dirtyRequested = false;
-                    break;
-                }
-                dirtyRequested = false;
-                int ox = targetOriginX;
-                int oy = targetOriginY;
-                int oz = targetOriginZ;
-                if (ox == Integer.MIN_VALUE) {
-                    break;
-                }
-                buildVolume(level, gen, ox, oy, oz);
-                if (generation.get() != gen) {
-                    break;
-                }
-                LockSupport.parkNanos(2_000_000L);
+            if (!dirtyRequested) continue;
+            dirtyRequested = false;
+            ClientLevel level = currentLevel;
+            int gen = generation.get();
+            LuxAddonConfig cfg = LuxAddonConfig.get();
+            if (level == null || !cfg.coloredLightEnabled || ModCompat.isExternalShaderPackActive()) continue;
+            try {
+                buildVolume(level, gen, targetOriginX, targetOriginY, targetOriginZ);
+            } catch (RuntimeException ex) {
+                if (!scanFailed) LivingHorizonsLuxMod.LOGGER.warn("RGB scan interrupted, retaining previous atlas", ex);
+                scanFailed = true;
+                markDirty();
             }
         }
     }
 
+    private boolean scanFailed;
+
     private void buildVolume(ClientLevel level, int gen, int ox, int oy, int oz) {
         Arrays.fill(opaque, (byte) 0);
-        Arrays.fill(sky, (byte) 0);
+        boolean gpu = computeReady;
         Arrays.fill(rVal, (byte) 0);
         Arrays.fill(gVal, (byte) 0);
         Arrays.fill(bVal, (byte) 0);
@@ -337,7 +390,7 @@ public final class ColoredLightVolume {
         int minSy = Math.max(minSec, oy >> 4);
         int maxSy = Math.min(level.getMaxSection() - 1, (oy + SIZE_Y - 1) >> 4);
         BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
-        long startNanos = System.nanoTime();
+
 
         for (int cz = minCz; cz <= maxCz; cz++) {
             for (int cx = minCx; cx <= maxCx; cx++) {
@@ -353,7 +406,7 @@ public final class ColoredLightVolume {
                 int x1 = Math.min(ox + SIZE_XZ, (cx + 1) << 4);
                 int z0 = Math.max(oz, cz << 4);
                 int z1 = Math.min(oz + SIZE_XZ, (cz + 1) << 4);
-                var skyEngine = level.getLightEngine().getLayerListener(LightLayer.SKY);
+
 
                 for (int sy = minSy; sy <= maxSy; sy++) {
                     int sIdx = sy - minSec;
@@ -361,7 +414,7 @@ public final class ColoredLightVolume {
                         continue;
                     }
                     LevelChunkSection sec = sections[sIdx];
-                    boolean allAir = (sec == null || sec.hasOnlyAir());
+                    if (sec == null || sec.hasOnlyAir()) continue;
                     int y0 = Math.max(oy, sy << 4);
                     int y1 = Math.min(oy + SIZE_Y, (sy + 1) << 4);
 
@@ -374,11 +427,6 @@ public final class ColoredLightVolume {
                             for (int wx = x0; wx < x1; wx++) {
                                 int idx = rowBase + (wx - ox);
                                 mpos.set(wx, wy, wz);
-                                sky[idx] = (byte) Math.min(15, skyEngine.getLightValue(mpos));
-
-                                if (allAir) {
-                                    continue;
-                                }
                                 BlockState state = sec.getBlockState(wx & 15, wy & 15, wz & 15);
                                 if (state.isAir()) {
                                     continue;
@@ -398,7 +446,7 @@ public final class ColoredLightVolume {
                                     filterG[idx] = (byte) Rgb4Color.green(filter);
                                     filterB[idx] = (byte) Rgb4Color.blue(filter);
                                 }
-                                if (state.getLightEmission() > 0 && (System.nanoTime() - startNanos) < SCAN_BUDGET_NANOS * 8L) {
+                                if (state.getLightEmission() > 0) {
                                     int emit = LightColorRegistry.getEmissionRgb4(state, EmptyBlockGetter.INSTANCE, mpos);
                                     if (emit != 0) {
                                         int er = Rgb4Color.red(emit);
@@ -409,7 +457,7 @@ public final class ColoredLightVolume {
                                             rVal[idx] = (byte) er;
                                             gVal[idx] = (byte) eg;
                                             bVal[idx] = (byte) eb;
-                                            buckets[peak].add(idx);
+                                            if (!gpu) buckets[peak].add(idx);
                                         }
                                     }
                                 }
@@ -422,7 +470,7 @@ public final class ColoredLightVolume {
 
         // Bucket-ordered flood fill (largest level -> 2)
         int strideY = SIZE_XZ * SIZE_XZ;
-        for (int lvl = MAX_LEVEL; lvl >= 2; lvl--) {
+        for (int lvl = MAX_LEVEL; !gpu && lvl >= 2; lvl--) {
             IntArrayList list = buckets[lvl];
             for (int i = 0; i < list.size(); i++) {
                 int idx = list.getInt(i);
@@ -452,31 +500,35 @@ public final class ColoredLightVolume {
         }
 
         // Pack into 768x576 RGBA8 atlas buffer (8x6 tiles of 96x96)
-        synchronized (uploadLock) {
-            uploadBuf.clear();
-            for (int ly = 0; ly < SIZE_Y; ly++) {
-                int tileX = ly % TILES_X;
-                int tileY = ly / TILES_X;
-                int atlasY0 = tileY * SIZE_XZ;
-                int atlasX0 = tileX * SIZE_XZ;
-                int yBase = ly * strideY;
-                for (int lz = 0; lz < SIZE_XZ; lz++) {
-                    int dstRow = ((atlasY0 + lz) * ATLAS_W + atlasX0) * 4;
-                    int srcRow = yBase + lz * SIZE_XZ;
-                    for (int lx = 0; lx < SIZE_XZ; lx++) {
-                        int sIdx = srcRow + lx;
-                        int dIdx = dstRow + lx * 4;
-                        byte rByte = (byte) Math.min(255, (rVal[sIdx] & 0xFF) * 17);
-                        byte gByte = (byte) Math.min(255, (gVal[sIdx] & 0xFF) * 17);
-                        byte bByte = (byte) Math.min(255, (bVal[sIdx] & 0xFF) * 17);
-                        byte aByte = (byte) Math.min(254, (sky[sIdx] & 0xFF) * 17);
-                        uploadBuf.put(dIdx, rByte);
-                        uploadBuf.put(dIdx + 1, gByte);
-                        uploadBuf.put(dIdx + 2, bByte);
-                        uploadBuf.put(dIdx + 3, aByte);
+        staging.clear();
+        for (int ly = 0; ly < SIZE_Y; ly++) {
+            int tile = (ly / TILES_X * ATLAS_W + ly % TILES_X) * SIZE_XZ;
+            for (int z = 0; z < SIZE_XZ; z++) {
+                int dst = (tile + z * ATLAS_W) * 4;
+                int src = ly * strideY + z * SIZE_XZ;
+                for (int x = 0; x < SIZE_XZ; x++) {
+                    int i = src + x;
+                    int r = rVal[i], g = gVal[i], b = bVal[i];
+                    if (gpu && opaque[i] == 0) {
+                        r |= filterR[i] << 4;
+                        g |= filterG[i] << 4;
+                        b |= filterB[i] << 4;
+                    } else if (!gpu) {
+                        r *= 17;
+                        g *= 17;
+                        b *= 17;
                     }
+                    staging.putInt(dst + x * 4, r | (g << 8) | (b << 16) | 0xff000000);
                 }
             }
+        }
+        synchronized (uploadLock) {
+            if (generation.get() != gen || currentLevel != level) return;
+            scanFailed = false;
+            ByteBuffer old = uploadBuf;
+            uploadBuf = staging;
+            staging = old;
+            pendingCompute = gpu;
             pendingOriginX = ox;
             pendingOriginY = oy;
             pendingOriginZ = oz;
@@ -527,15 +579,15 @@ public final class ColoredLightVolume {
         }
     }
 
-    private static int createAtlasTexture() {
+    static int createAtlasTexture() {
         int id = GL11.glGenTextures();
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
+        GlStateManager._bindTexture(id);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, ATLAS_W, ATLAS_H, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        GlStateManager._bindTexture(0);
         return id;
     }
 
@@ -555,9 +607,9 @@ public final class ColoredLightVolume {
             GL11.glPixelStorei(GL12.GL_UNPACK_ROW_LENGTH, 0);
             GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_PIXELS, 0);
             GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_ROWS, 0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, texId);
+            GlStateManager._bindTexture(texId);
             GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, ATLAS_W, ATLAS_H, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+            GlStateManager._bindTexture(0);
         } finally {
             GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, prevAlign);
             GL11.glPixelStorei(GL12.GL_UNPACK_ROW_LENGTH, prevRowLen);
@@ -570,8 +622,8 @@ public final class ColoredLightVolume {
     }
 
     public void reset() {
-        generation.incrementAndGet();
         currentLevel = null;
+        generation.incrementAndGet();
         dirtyRequested = false;
         pendingUpload = false;
         hasTexA = false;
@@ -583,12 +635,17 @@ public final class ColoredLightVolume {
 
     public void releaseResources() {
         reset();
+        compute.destroy();
+        computeReady = false;
+        computeFailed = false;
+        loggedBackend = false;
+        loggedTerrain = false;
         if (texA != 0) {
-            GL11.glDeleteTextures(texA);
+            GlStateManager._deleteTexture(texA);
             texA = 0;
         }
         if (texB != 0) {
-            GL11.glDeleteTextures(texB);
+            GlStateManager._deleteTexture(texB);
             texB = 0;
         }
     }

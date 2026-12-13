@@ -1,5 +1,12 @@
 # Living Horizons Lux
 
+## 1.1.0 • 13/12/2026
+
+- Corrige a perda de emissores após 8 ms de varredura e a retenção de iluminação antiga durante atualizações frequentes.
+- Transfere a propagação de luz RGB para um shader de computação com Embeddium. Mantém a leitura dos blocos na CPU e uma alternativa sem compute.
+- Evita a segunda varredura de fontes estáticas quando o terreno já recebeu o volume. Agrupa alterações por tick e ignora atualizações fora do alcance.
+- Usa a luz do céu que o Embeddium fornece nos vértices e aplica o controle de intensidade aos blocos.
+
 ## 1.0.1 • 13/12/2026
 
 - Blocky Voxel usa interseções com faces da grade para eliminar faixas de amostragem. Os dois estilos em blocos deixam de desenhar cirrus.

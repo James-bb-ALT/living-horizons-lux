@@ -304,7 +304,7 @@ public final class GpuDynamicColoredLightPass {
         float radiusScale = cfg.coloredLightRadiusScale;
 
         // 1. Local player handheld lights (handled inline in terrain shader when 3D Light Volume is active)
-        boolean volumeActive = ColoredLightVolume.get().isActive();
+        boolean volumeActive = ColoredLightVolume.get().terrainBound();
         LocalPlayer localPlayer = mc.player;
         if (!volumeActive && cfg.handheldColoredLight && localPlayer != null) {
             addPlayerHeldLights(localPlayer, cam, partialTick, radiusScale, true);
@@ -372,6 +372,9 @@ public final class GpuDynamicColoredLightPass {
                 insertLight(dx, dy, dz, 6.0f * radiusScale, 0.42f, 0.85f, 1.0f, 0.75f, dSq);
             }
         }
+
+        // Only skip the fallback after the terrain shader actually accepted the atlas this frame.
+        if (volumeActive) return;
 
         // 3. Cached nearby emissive block scan: only re-scan world when tick interval elapses or camera moves > 0.75 blocks
         long gameTime = mc.level.getGameTime();
@@ -450,21 +453,19 @@ public final class GpuDynamicColoredLightPass {
                     lx * lx + ly * ly + lz * lz);
         }
 
-        if (!volumeActive) {
-            // 4. Extra engine emitters outside 6-block box
-            ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
-                int level = Rgb4Color.maxComponent(rgb4);
-                if (level <= 0) {
-                    return;
-                }
-                float r = Rgb4Color.red(rgb4) / (float) level;
-                float g = Rgb4Color.green(rgb4) / (float) level;
-                float b = Rgb4Color.blue(rgb4) / (float) level;
-                float radius = (2.2f + level * 0.40f) * radiusScale;
-                float intensity = (level / 15.0f) * 0.22f;
-                insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
-            });
-        }
+        // 4. Extra engine emitters outside 6-block box
+        ColoredLightEngine.get().collectNearbyEmitters(cam.x, cam.y, cam.z, maxRangeSq, (wx, wy, wz, rgb4, dSq) -> {
+            int level = Rgb4Color.maxComponent(rgb4);
+            if (level <= 0) {
+                return;
+            }
+            float r = Rgb4Color.red(rgb4) / (float) level;
+            float g = Rgb4Color.green(rgb4) / (float) level;
+            float b = Rgb4Color.blue(rgb4) / (float) level;
+            float radius = (2.2f + level * 0.40f) * radiusScale;
+            float intensity = (level / 15.0f) * 0.22f;
+            insertLight(wx - cam.x, wy - cam.y, wz - cam.z, radius, r, g, b, intensity, dSq);
+        });
     }
 
     private void addPlayerHeldLights(Player player, Vector3f cam, float partialTick, float radiusScale, boolean isLocal) {

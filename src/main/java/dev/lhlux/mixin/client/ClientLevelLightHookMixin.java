@@ -22,7 +22,7 @@ public abstract class ClientLevelLightHookMixin {
         ClientLevel self = (ClientLevel) (Object) this;
         LevelChunk chunk = self.getChunkSource().getChunkNow(pos.x, pos.z);
         if (chunk != null) {
-            ColoredLightVolume.get().markDirty();
+            ColoredLightVolume.get().markChunkDirty(pos.x, pos.z);
             if (!ModCompat.isEmbeddiumLoaded()) {
                 ColoredLightEngine.get().onChunkLoaded(self, chunk);
             }
@@ -33,14 +33,15 @@ public abstract class ClientLevelLightHookMixin {
     private void lhlux$onChunkUnloaded(LevelChunk chunk, CallbackInfo ci) {
         if (chunk != null) {
             ClientLevel self = (ClientLevel) (Object) this;
-            ColoredLightEngine.get().onChunkUnloaded(chunk, self);
+            ColoredLightVolume.get().markChunkDirty(chunk.getPos().x, chunk.getPos().z);
+            if (!ModCompat.isEmbeddiumLoaded()) ColoredLightEngine.get().onChunkUnloaded(chunk, self);
         }
     }
 
     @Inject(method = "sendBlockUpdated", at = @At("TAIL"))
     private void lhlux$onBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags, CallbackInfo ci) {
         ClientLevel self = (ClientLevel) (Object) this;
-        ColoredLightVolume.get().markDirty();
+        ColoredLightVolume.get().markDirty(pos.getX(), pos.getY(), pos.getZ());
         if (!ModCompat.isEmbeddiumLoaded()) {
             ColoredLightEngine.get().onBlockChanged(self, pos);
         }

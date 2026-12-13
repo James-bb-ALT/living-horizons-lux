@@ -91,12 +91,15 @@ public abstract class EmbeddiumChunkShaderInterfaceMixin {
 
         // Bind 3D Colored Light Volume Atlases on units 8 & 9 + handheld light uniforms
         ColoredLightVolume vol = ColoredLightVolume.get();
-        boolean volActive = !inShadowPass && vol.isActive();
+        boolean volActive = !inShadowPass && vol.isActive() && lhlux$volParams != null
+                && lhlux$volTexA != null && lhlux$volTexB != null
+                && lhlux$volOffsetA != null && lhlux$volOffsetB != null
+                && lhlux$heldPos != null && lhlux$heldCol != null;
         if (this.lhlux$volParams != null) {
             this.lhlux$volParamsBuf[0] = vol.blendWeight();
             this.lhlux$volParamsBuf[1] = cfg.coloredLightSaturation;
             this.lhlux$volParamsBuf[2] = cfg.coloredLightDaytimeBoost;
-            this.lhlux$volParamsBuf[3] = volActive ? 1.0f : 0.0f;
+            this.lhlux$volParamsBuf[3] = volActive ? cfg.coloredLightIntensity : 0.0f;
             this.lhlux$volParams.set(this.lhlux$volParamsBuf);
         }
         if (volActive) {
@@ -124,6 +127,7 @@ public abstract class EmbeddiumChunkShaderInterfaceMixin {
             }
             if (this.lhlux$heldCol != null) {
                 this.lhlux$heldCol.set(vol.heldColUniform());
+                vol.confirmTerrainBinding();
             }
         }
 
