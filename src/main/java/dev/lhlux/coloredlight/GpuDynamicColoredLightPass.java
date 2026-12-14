@@ -515,7 +515,7 @@ public final class GpuDynamicColoredLightPass {
         float g = Rgb4Color.green(rgb4) / (float) peak;
         float b = Rgb4Color.blue(rgb4) / (float) peak;
         float radius = (3.0f + level * 0.68f) * radiusScale;
-        float intensity = (level / 15.0f) * boost;
+        float intensity = (0.45f + 0.55f * (level / 15.0f)) * boost;
         insertLight(relX, relY, relZ, radius, r, g, b, intensity, dSq);
     }
 

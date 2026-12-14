@@ -136,17 +136,21 @@ void main() {
 
     vec3 lightHue = lightAccum / max(accumPeak, 1.0e-4);
     float lightLuma = dot(lightHue, vec3(0.2126, 0.7152, 0.0722));
-    vec3 satHue = max(vec3(0.0), mix(vec3(lightLuma), lightHue, clamp(Saturation, 0.0, 1.5)));
+    float effSat = clamp(Saturation * 1.35, 0.0, 1.8);
+    vec3 satHue = clamp(mix(vec3(lightLuma), lightHue, effSat), 0.0, 1.0);
+    float satPeak = max(satHue.r, max(satHue.g, satHue.b));
+    satHue = satPeak > 1.0e-4 ? (satHue / satPeak) : lightHue;
 
     float sceneLuma = dot(scene.rgb, vec3(0.2126, 0.7152, 0.0722));
     float dayNorm = clamp(DaylightFactor, 0.0, 1.0);
-    float dayScale = mix(1.0, 0.10 + 0.35 * clamp(DaytimeBoost, 0.0, 1.0), dayNorm);
-    float lumaDamp = 1.0 - smoothstep(0.35, 0.92, sceneLuma) * 0.75;
+    float dayScale = mix(1.0, 0.14 + 0.42 * clamp(DaytimeBoost, 0.0, 1.0), dayNorm);
+    float lumaDamp = 1.0 - smoothstep(0.45, 0.96, sceneLuma) * 0.65;
     float strength = accumPeak * GlobalIntensity * dayScale * lumaDamp;
 
-    // Gentle night/indoor tinting + soft additive glow so sunlit sandstone is never stained pink/red
-    float tintAmt = clamp(strength * 0.55, 0.0, 0.50) * (1.0 - dayNorm * 0.70);
-    vec3 lit = mix(scene.rgb, scene.rgb * satHue * 1.15, tintAmt) + satHue * (strength * 0.22);
+    float neutralAmt = clamp(strength * 0.58, 0.0, 0.62) * (1.0 - dayNorm * 0.60);
+    vec3 neutralized = mix(scene.rgb, vec3(sceneLuma), neutralAmt);
+    float tintAmt = clamp(strength * 0.84, 0.0, 0.80) * (1.0 - dayNorm * 0.58);
+    vec3 lit = mix(scene.rgb, neutralized * satHue * 1.22, tintAmt) + satHue * (strength * 0.24);
     lit = min(lit, 0.94 + (lit - 0.94) / (1.0 + max(lit - 0.94, vec3(0.0)) * 1.8));
     imageStore(OutImage, px, vec4(clamp(lit, 0.0, 1.0), scene.a));
 }

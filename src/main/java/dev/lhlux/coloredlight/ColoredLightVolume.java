@@ -319,7 +319,7 @@ public final class ColoredLightVolume {
         heldColBuf[0] = Rgb4Color.red(rgb4) / (float) peak;
         heldColBuf[1] = Rgb4Color.green(rgb4) / (float) peak;
         heldColBuf[2] = Rgb4Color.blue(rgb4) / (float) peak;
-        heldColBuf[3] = (level / 15.0f) * cfg.coloredLightIntensity;
+        heldColBuf[3] = (0.45f + 0.55f * (level / 15.0f)) * cfg.coloredLightIntensity;
     }
 
     private void ensureWorkerStarted() {
