@@ -1,6 +1,7 @@
 package dev.lhlux.compat;
 
 import com.seibel.distanthorizons.api.DhApi;
+import com.seibel.distanthorizons.api.methods.events.abstractEvents.DhApiBeforeApplyShaderRenderEvent;
 import com.seibel.distanthorizons.api.enums.config.EDhApiRenderingApi;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiFogFalloff;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiHeightFogDirection;
@@ -17,6 +18,10 @@ final class DhAtmosphereEvents extends DhApiBeforeFogRenderEvent {
     private boolean warned;
 
     static void register() {
+        // The fog event precedes the final LOD composite. Refresh after all terrain passes,
+        // including transparent water, even when native fog did not run.
+        var apply = DhApiEventRegister.on(DhApiBeforeApplyShaderRenderEvent.class, new CompositeDepth());
+        if (!apply.success) LivingHorizonsLuxMod.LOGGER.warn("DH composite depth unavailable: {}", apply.message);
         var result = DhApiEventRegister.on(DhApiBeforeFogRenderEvent.class, new DhAtmosphereEvents());
         if (!result.success) {
             LivingHorizonsLuxMod.LOGGER.warn("Could not register DH atmosphere bridge: {}", result.message);
@@ -56,6 +61,30 @@ final class DhAtmosphereEvents extends DhApiBeforeFogRenderEvent {
             if (!warned) {
                 warned = true;
                 LivingHorizonsLuxMod.LOGGER.warn("Skipping DH atmosphere integration on an incompatible renderer", error);
+            }
+        }
+    }
+
+    private static final class CompositeDepth extends DhApiBeforeApplyShaderRenderEvent {
+        private boolean logged;
+        private boolean failed;
+
+        @Override
+        public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
+            try {
+                var r = event.value;
+                if (r == null || event.isEventCanceled() || !DhAtmosphere.wantsDepth()
+                        || !DhAtmosphere.allowed() || !(r.nearClipPlane > 0 && r.farClipPlane > r.nearClipPlane)) return;
+                var depth = capture(r);
+                if (depth == null) return;
+                DhAtmosphere.capture(depth);
+                if (!logged) {
+                    LivingHorizonsLuxMod.LOGGER.info("Lux received DH composite depth for biome fog");
+                    logged = true;
+                }
+            } catch (RuntimeException | LinkageError ex) {
+                if (!failed) LivingHorizonsLuxMod.LOGGER.warn("DH composite depth unavailable", ex);
+                failed = true;
             }
         }
     }

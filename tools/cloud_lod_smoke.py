@@ -101,13 +101,20 @@ params = dict(InvViewProj=(1,0,0,0, 0,1,0,0, 0,0,0,0, 0,0,-160,1),
               Forward=(0,0,-1), DepthSampler=1, LodDepth=2, HasLod=1, SunDir=(0,1,0),
               FogColor=(1,1,1), HorizonColor=(1,1,1), FogDensity=1)
 near = depth(0.5, 1)
-local = draw(p, (1,1), **params)
-assert local[1] > 0
-clear.use(1)
-for far in (0, 1):
-    params["LodClip"] = (100,400,far)
-    lod = depth(0.5, 2)
-    assert draw(p, (1,1), **params) == local
-    empty = depth(far, 2)
+for density in (0.75, 0.75 * 1.25):
+    params.update(FogDensity=density, MissingLodRange=0, HasLod=1)
+    near.use(1)
+    local = draw(p, (1,1), **params)
+    assert local[1] > 0
+    clear.use(1)
+    for far in (0, 1):
+        params["LodClip"] = (40,400,far)
+        # Asymmetric depth catches accidental forward/reverse swaps.
+        lod = depth(abs(far - 1/6), 2)
+        assert draw(p, (1,1), **params) == local
+        empty = depth(far, 2)
+        assert draw(p, (1,1), **params)[1] == 0
+    near.use(1)
+    params.update(HasLod=0, MissingLodRange=128)
     assert draw(p, (1,1), **params)[1] == 0
 print(ctx.info["GL_RENDERER"], "cloud styles and biome fog OK")

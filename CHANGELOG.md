@@ -1,5 +1,11 @@
 # Living Horizons Lux
 
+## 1.1.3 • 14/12/2026
+
+- Atualiza a profundidade dos LODs na composição do Distant Horizons para aplicar a névoa do bioma também sobre o terreno distante e a água.
+- Quando o DH está ativo sem profundidade disponível, reduz gradualmente a névoa local antes da borda dos chunks.
+- Inclui testes de GPU para densidade normal e de bioma frio, com profundidade direta, invertida e indisponível.
+
 ## 1.1.2 • 13/12/2026
 
 - Reduz a velocidade das nuvens baixas e torna cada camada mais lenta que a anterior. A mudança de direção do vento afeta apenas o deslocamento novo, sem girar a posição acumulada.

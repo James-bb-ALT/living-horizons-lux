@@ -6,6 +6,7 @@ uniform sampler2D DepthSampler;
 uniform mat4 InvViewProj;
 uniform sampler2D LodDepth;
 uniform int HasLod;
+uniform float MissingLodRange;
 uniform vec3 Forward;
 uniform vec3 LodClip;
 uniform vec3 CameraPos;
@@ -66,6 +67,12 @@ void main() {
     vec3 fogCol = mix(FogColor, HorizonColor, clamp(1.0 - abs(viewDir.y) * 2.0, 0.0, 1.0));
     fogCol += sunGlow * mie * 0.42;
 
+    // Without a usable DH depth buffer, taper the local contribution before
+    // the chunk boundary. Horizontal distance keeps this stable when flying.
+    if (MissingLodRange > 0.0) {
+        float edge = length(toFrag.xz) / MissingLodRange;
+        fogAmount *= 1.0 - smoothstep(0.45, 0.85, edge);
+    }
     vec3 outCol = mix(scene, fogCol, fogAmount);
     fragColor = vec4(outCol, 1.0);
 }

@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.lhlux.compat.ModCompat;
 import dev.lhlux.config.LuxAddonConfig;
 import dev.lhlux.compat.DhAtmosphere;
+import dev.lhlux.compat.DistantHorizonsCompat;
 import dev.lhlux.render.FrameMatrixCache;
 import dev.lhlux.render.GlStateGuard;
 import dev.lhlux.render.LuxShaderProgram;
@@ -125,6 +126,8 @@ public final class BiomeFogPass {
             shader.bindTexture("DiffuseSampler", 0, main.getColorTextureId());
             shader.bindTexture("DepthSampler", 1, main.getDepthTextureId());
             var lod = DhAtmosphere.currentDepth();
+            boolean missingDepth = lod == null && DistantHorizonsCompat.isDistantHorizonsRenderingActive();
+            shader.setFloat("MissingLodRange", missingDepth ? frame.farPlane() : 0f);
             shader.setInt("HasLod", lod == null ? 0 : 1);
             if (lod != null) {
                 shader.bindTexture("LodDepth", 2, lod.texture());

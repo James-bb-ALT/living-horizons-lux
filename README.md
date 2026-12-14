@@ -37,7 +37,7 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 $env:JAVA_HOME = "<caminho-para-jdk-17>"
 .\gradlew.bat clean test build --no-daemon
 ```
-O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.2-1.20.1.jar`.
+O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.3-1.20.1.jar`.
 
 ### Camadas de nuvens • Lux 1.1.2
 
@@ -81,3 +81,9 @@ Exemplos: pólen rosado em Sakura Grove (Terralith), partículas cor de folha no
 preserva as partículas originais e diminui a contribuição extra nos biomas que já definem
 um efeito ambiente. Com Partículas Reduzidas a camada cai pela metade, e com Mínimas é desligada.
 Não há passe de tela extra, alteração de bioma ou partículas sobre o terreno que existe apenas como LOD.
+
+### Névoa e LODs • Lux 1.1.3
+
+- Atualiza a profundidade dos LODs na composição do Distant Horizons para aplicar a névoa do bioma também sobre o terreno distante e a água.
+- Quando o DH está ativo sem profundidade disponível, reduz gradualmente a névoa local antes da borda dos chunks.
+- Inclui testes de GPU para densidade normal e de bioma frio, com profundidade direta, invertida e indisponível.
