@@ -66,6 +66,7 @@ public final class EmbeddiumShaderPatcher {
         String declarations = "\n// Living Horizons: Lux CSM varyings\n"
                 + "out vec3 v_LhLuxWorldRelPos;\n"
                 + "out float v_LhLuxSkyLight;\n"
+                + "out vec3 v_LhLuxMaterial;\n"
                 + "out float v_LhLuxBlockLight;\n";
 
         StringBuilder out = new StringBuilder(source.length() + 512);
@@ -106,6 +107,16 @@ public final class EmbeddiumShaderPatcher {
                     + "    v_LhLuxSkyLight = 1.0;\n";
         }
 
+        // Preserve biome tint and AO before the lightmap darkens the vertex. In the
+        // vanilla format AO is already baked into RGB and alpha is transparency.
+        if (withDecls.contains("_vert_color") || withDecls.contains("chunk_vertex.glsl")) {
+            assign += "    v_LhLuxMaterial = _vert_color.rgb;\n"
+                    + "#ifndef USE_VANILLA_COLOR_FORMAT\n"
+                    + "    v_LhLuxMaterial *= _vert_color.a;\n"
+                    + "#endif\n";
+        } else {
+            assign += "    v_LhLuxMaterial = vec3(1.0);\n";
+        }
         return withDecls.substring(0, anchorEnd) + assign + withDecls.substring(anchorEnd);
     }
 
@@ -125,6 +136,7 @@ public final class EmbeddiumShaderPatcher {
         String header = "\n// Living Horizons: Lux Hardware PCF CSM + RGSS uniforms and helpers\n"
                 + "in vec3 v_LhLuxWorldRelPos;\n"
                 + "in float v_LhLuxSkyLight;\n"
+                + "in vec3 v_LhLuxMaterial;\n"
                 + "in float v_LhLuxBlockLight;\n"
                 + "uniform sampler2DShadow u_LhLuxNearShadow;\n"
                 + "uniform sampler2DShadow u_LhLuxFarShadow;\n"
@@ -258,7 +270,23 @@ public final class EmbeddiumShaderPatcher {
                 + "    return s.rgb * skySup * edgeFade * u_LhLuxVolParams.w;\n"
                 + "}\n"
                 + "\n"
-                + "vec3 lhlux_apply_colored_light(vec3 baseColor) {\n"
+                + "vec3 lhlux_placed(vec3 baseColor, vec3 volLight) {\n"
+                + "    float peak = max(volLight.r, max(volLight.g, volLight.b));\n"
+                + "    if (peak <= 1.0e-4) return baseColor;\n"
+                + "    vec3 hue = volLight / peak;\n"
+                + "    float luma = dot(hue, vec3(0.2126, 0.7152, 0.0722));\n"
+                + "    float effSat = clamp(u_LhLuxVolParams.y * 1.35, 0.0, 1.8);\n"
+                + "    vec3 satHue = clamp(mix(vec3(luma), hue, effSat), 0.0, 1.0);\n"
+                + "    float satPeak = max(satHue.r, max(satHue.g, satHue.b));\n"
+                + "    satHue = satPeak > 1.0e-4 ? (satHue / satPeak) : hue;\n"
+                + "    float strength = clamp(peak, 0.0, 1.0);\n"
+                + "    float baseLuma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));\n"
+                + "    vec3 neutralized = mix(baseColor, vec3(baseLuma), clamp(strength * 0.58, 0.0, 0.62));\n"
+                + "    float tintAmt = clamp(strength * 0.84, 0.0, 0.80);\n"
+                + "    return mix(baseColor, neutralized * satHue * 1.22, tintAmt) + satHue * (strength * 0.24);\n"
+                + "}\n"
+                + "\n"
+                + "vec3 lhlux_apply_colored_light(vec3 baseColor, vec3 material) {\n"
                 + "    if (u_LhLuxVolParams.w <= 0.0 || u_LhLuxShadowPass != 0) return baseColor;\n"
                 + "    vec3 rawN = cross(dFdx(v_LhLuxWorldRelPos), dFdy(v_LhLuxWorldRelPos));\n"
                 + "    if (dot(rawN, -v_LhLuxWorldRelPos) < 0.0) rawN = -rawN;\n"
@@ -275,6 +303,7 @@ public final class EmbeddiumShaderPatcher {
                 + "        volLight += lhlux_sample_vol(u_LhLuxLightVolB, samplePos + u_LhLuxVolOffsetB) * wB;\n"
                 + "    }\n"
                 + "\n"
+                + "    vec3 lit = lhlux_placed(baseColor, volLight);\n"
                 + "    if (u_LhLuxHeldPos.w > 0.1 && u_LhLuxHeldCol.w > 0.001) {\n"
                 + "        vec3 toHeld = u_LhLuxHeldPos.xyz - v_LhLuxWorldRelPos;\n"
                 + "        float dist = length(toHeld);\n"
@@ -282,23 +311,14 @@ public final class EmbeddiumShaderPatcher {
                 + "            float fall = clamp(1.0 - dist / u_LhLuxHeldPos.w, 0.0, 1.0);\n"
                 + "            float ndl = clamp(dot(faceN, toHeld / max(dist, 0.08)) * 0.5 + 0.5, 0.25, 1.0);\n"
                 + "            float skyDamp = 1.0 - smoothstep(0.3, 1.0, v_LhLuxSkyLight) * (1.0 - u_LhLuxVolParams.z) * 0.65;\n"
-                + "            volLight += u_LhLuxHeldCol.rgb * (u_LhLuxHeldCol.w * fall * fall * ndl * skyDamp * 0.95);\n"
+                + "            float amount = clamp(u_LhLuxHeldCol.w * fall * fall * ndl * skyDamp * 0.95, 0.0, 1.0);\n"
+                + "            // A torch illuminates the material. Never add a flat colour to black texels.\n"
+                + "            vec3 tint = clamp(mix(vec3(1.0), u_LhLuxHeldCol.rgb, u_LhLuxVolParams.y * 1.35), 0.0, 1.0);\n"
+                + "            lit += max(material - lit, vec3(0.0)) * tint * amount;\n"
                 + "        }\n"
                 + "    }\n"
                 + "\n"
-                + "    float peak = max(volLight.r, max(volLight.g, volLight.b));\n"
-                + "    if (peak <= 1.0e-4) return baseColor;\n"
-                + "    vec3 hue = volLight / peak;\n"
-                + "    float luma = dot(hue, vec3(0.2126, 0.7152, 0.0722));\n"
-                + "    float effSat = clamp(u_LhLuxVolParams.y * 1.35, 0.0, 1.8);\n"
-                + "    vec3 satHue = clamp(mix(vec3(luma), hue, effSat), 0.0, 1.0);\n"
-                + "    float satPeak = max(satHue.r, max(satHue.g, satHue.b));\n"
-                + "    satHue = satPeak > 1.0e-4 ? (satHue / satPeak) : hue;\n"
-                + "    float strength = clamp(peak, 0.0, 1.0);\n"
-                + "    float baseLuma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));\n"
-                + "    vec3 neutralized = mix(baseColor, vec3(baseLuma), clamp(strength * 0.58, 0.0, 0.62));\n"
-                + "    float tintAmt = clamp(strength * 0.84, 0.0, 0.80);\n"
-                + "    return mix(baseColor, neutralized * satHue * 1.22, tintAmt) + satHue * (strength * 0.24);\n"
+                + "    return lit;\n"
                 + "}\n\n";
 
         StringBuilder out = new StringBuilder(source.length() + header.length() + 256);
@@ -307,21 +327,25 @@ public final class EmbeddiumShaderPatcher {
         out.append(source, mainIdx, source.length());
         String result = out.toString();
 
+        String material = "diffuseColor.rgb";
+        String capture = "\n    vec3 lhluxMaterial = diffuseColor.rgb * v_LhLuxMaterial;";
         if (result.contains(FSH_TEX_MIP_ANCHOR)) {
             result = result.replace(
                     FSH_TEX_MIP_ANCHOR,
-                    "vec4 diffuseColor = (u_LhLuxRgssEnabled != 0) ? lhlux_sample_rgss(u_BlockTex, v_TexCoord, v_MaterialMipBias) : texture(u_BlockTex, v_TexCoord, v_MaterialMipBias);"
+                    "vec4 diffuseColor = (u_LhLuxRgssEnabled != 0) ? lhlux_sample_rgss(u_BlockTex, v_TexCoord, v_MaterialMipBias) : texture(u_BlockTex, v_TexCoord, v_MaterialMipBias);" + capture
             );
+            material = "lhluxMaterial";
         } else if (result.contains(FSH_TEX_SIMPLE_ANCHOR)) {
             result = result.replace(
                     FSH_TEX_SIMPLE_ANCHOR,
-                    "vec4 diffuseColor = (u_LhLuxRgssEnabled != 0) ? lhlux_sample_rgss(u_BlockTex, v_TexCoord, 0.0) : texture(u_BlockTex, v_TexCoord);"
+                    "vec4 diffuseColor = (u_LhLuxRgssEnabled != 0) ? lhlux_sample_rgss(u_BlockTex, v_TexCoord, 0.0) : texture(u_BlockTex, v_TexCoord);" + capture
             );
+            material = "lhluxMaterial";
         }
 
         result = result.replace(
                 fogAnchor,
-                "diffuseColor.rgb = lhlux_apply_colored_light(diffuseColor.rgb) * lhlux_compute_shadow();\n    " + fogAnchor
+                "diffuseColor.rgb = lhlux_apply_colored_light(diffuseColor.rgb, " + material + ") * lhlux_compute_shadow();\n    " + fogAnchor
         );
         return result;
     }

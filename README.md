@@ -37,7 +37,7 @@ Addon client-side para **Minecraft 1.20.1 (Forge)** que expande o **Living Horiz
 $env:JAVA_HOME = "<caminho-para-jdk-17>"
 .\gradlew.bat clean test build --no-daemon
 ```
-O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.3-1.20.1.jar`.
+O JAR final é gerado em `build/libs/livinghorizons_lux-1.1.4-1.20.1.jar`.
 
 ### Camadas de nuvens • Lux 1.1.2
 
@@ -87,3 +87,9 @@ Não há passe de tela extra, alteração de bioma ou partículas sobre o terren
 - Atualiza a profundidade dos LODs na composição do Distant Horizons para aplicar a névoa do bioma também sobre o terreno distante e a água.
 - Quando o DH está ativo sem profundidade disponível, reduz gradualmente a névoa local antes da borda dos chunks.
 - Inclui testes de GPU para densidade normal e de bioma frio, com profundidade direta, invertida e indisponível.
+
+### Luz na mão • Lux 1.1.4
+
+- Corrige a perda de contraste ao aproximar uma tocha do terreno no Embeddium. A luz na mão usa a cor da textura, a tonalidade do bioma e a oclusão ambiente antes da iluminação do jogo.
+- Preserva o alcance da luz na mão, a propagação de luz dos blocos colocados e a aplicação das sombras e da névoa.
+- Inclui verificações na GPU para tons claros, pretos, distância e luz colorida.

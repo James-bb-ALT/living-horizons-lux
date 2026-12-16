@@ -66,7 +66,11 @@ class EmbeddiumShaderPatcherTest {
         String fragment = EmbeddiumShaderPatcher.patchTerrainSource(EMBEDDIUM_0331_FSH);
         assertTrue(vertex.contains("v_LhLuxWorldRelPos = position"));
         assertTrue(vertex.contains("position += lh_animate"));
-        assertTrue(fragment.contains("lhlux_apply_colored_light(diffuseColor.rgb)"));
+        assertTrue(vertex.contains("v_LhLuxMaterial = _vert_color.rgb;"));
+        assertTrue(vertex.contains("v_LhLuxMaterial *= _vert_color.a;"));
+        int capture = fragment.indexOf("vec3 lhluxMaterial = diffuseColor.rgb * v_LhLuxMaterial;");
+        assertTrue(capture >= 0 && capture < fragment.indexOf("diffuseColor.rgb *= v_Color.rgb;"));
+        assertTrue(fragment.contains("lhlux_apply_colored_light(diffuseColor.rgb, lhluxMaterial)"));
         assertEquals(fragment, EmbeddiumShaderPatcher.patchTerrainSource(fragment));
         assertEquals("void main() {}", EmbeddiumShaderPatcher.patchTerrainSource("void main() {}"));
     }
@@ -95,8 +99,8 @@ class EmbeddiumShaderPatcherTest {
         assertTrue(patchedFsh.contains("textureGrad(tex, tapUv"));
         assertTrue(patchedFsh.contains("vec3 neutralized = mix(baseColor, vec3(baseLuma)"));
         assertTrue(patchedFsh.contains("uniform sampler2D u_LhLuxLightVolA;"));
-        assertTrue(patchedFsh.contains("lhlux_apply_colored_light(diffuseColor.rgb) * lhlux_compute_shadow();"));
-        assertTrue(patchedFsh.indexOf("lhlux_apply_colored_light(diffuseColor.rgb)") < patchedFsh.indexOf("fragColor = _linearFog("));
+        assertTrue(patchedFsh.contains("lhlux_apply_colored_light(diffuseColor.rgb, lhluxMaterial) * lhlux_compute_shadow();"));
+        assertTrue(patchedFsh.indexOf("lhlux_apply_colored_light(diffuseColor.rgb, lhluxMaterial)") < patchedFsh.indexOf("fragColor = _linearFog("));
         assertEquals(patchedFsh, EmbeddiumShaderPatcher.patchShaderSource(fshLoc, patchedFsh));
     }
 }

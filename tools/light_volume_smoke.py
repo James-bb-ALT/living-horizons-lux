@@ -93,9 +93,10 @@ uniform vec3 u_LhLuxVolOffsetA, u_LhLuxVolOffsetB;
 uniform vec4 u_LhLuxVolParams, u_LhLuxHeldCol, u_LhLuxHeldPos;
 uniform int u_LhLuxShadowPass;
 uniform float v_LhLuxSkyLight;
+uniform vec3 texel, vertexLight;
 out vec4 color;
 """ + functions + """
-void main() { color = vec4(lhlux_apply_colored_light(vec3(0.35)), 1); }
+void main() { color = vec4(lhlux_apply_colored_light(texel * vertexLight, texel), 1); }
 """
 terrain = ctx.program(vertex_shader=vs, fragment_shader=fs)
 target = ctx.simple_framebuffer((5, 5))
@@ -113,6 +114,8 @@ def shade():
 
 run(empty)
 terrain["cameraDistance"].value = 1
+terrain["texel"].value = (1, 1, 1)
+terrain["vertexLight"].value = (0.35,) * 3
 neutral = shade()
 assert neutral[0] == neutral[1] == neutral[2]
 run(data)
@@ -131,3 +134,31 @@ terrain["u_LhLuxHeldPos"].value = (0, 0, 0, 10)
 blue = shade()
 assert blue[2] > blue[1] > blue[0]
 print("Terrain RGB: neutral", neutral, "placed", red, "held", blue)
+
+# Ordinary torch at the pack's radius and saturation, facing the centre of a flat quad.
+terrain["u_LhLuxVolParams"].value = (0, 0.85, 0.247, 1)
+terrain["u_LhLuxHeldCol"].value = (1, 11/15, 5/15, 0.45 + 0.55 * 14/15)
+terrain["u_LhLuxHeldPos"].value = (0, 0, 0, 11.4 * 1.094)
+terrain["cameraDistance"].value = 0.5
+for light in (0.08, 0.95):
+    terrain["vertexLight"].value = (light,) * 3
+    pixels = []
+    for gray in (0, 0.2, 0.5, 0.8, 0.95):
+        terrain["texel"].value = (gray,) * 3
+        pixels.append(shade())
+    print("Torch", light, pixels)
+    assert pixels[0] == (0, 0, 0)
+    assert pixels[-1][0] < 255 and pixels[-1][0] - pixels[-2][0] >= 30
+    assert all(a[0] < b[0] for a, b in zip(pixels, pixels[1:]))
+    if light < 0.1:
+        assert pixels[2][0] > pixels[2][1] > pixels[2][2]
+        assert pixels[2][0] > 90
+terrain["vertexLight"].value = (0.08,) * 3
+terrain["texel"].value = (0.6,) * 3
+reds = []
+for distance in (0.5, 3, 6, 9, 13):
+    terrain["cameraDistance"].value = distance
+    reds.append(shade()[0])
+assert all(a > b for a, b in zip(reds, reds[1:])), reds
+assert reds[-1] == round(255 * 0.08 * 0.6)
+print("Torch distance ramp", reds)

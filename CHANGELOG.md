@@ -1,5 +1,11 @@
 # Living Horizons Lux
 
+## 1.1.4 • 16/12/2026
+
+- Corrige a perda de contraste ao aproximar uma tocha do terreno no Embeddium. A luz na mão usa a cor da textura, a tonalidade do bioma e a oclusão ambiente antes da iluminação do jogo.
+- Preserva o alcance da luz na mão, a propagação de luz dos blocos colocados e a aplicação das sombras e da névoa.
+- Inclui verificações na GPU para tons claros, pretos, distância e luz colorida.
+
 ## 1.1.3 • 14/12/2026
 
 - Atualiza a profundidade dos LODs na composição do Distant Horizons para aplicar a névoa do bioma também sobre o terreno distante e a água.
